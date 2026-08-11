@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     qwen_model: str = "qwen2.5:7b"
     openai_api_key: str | None = None
     openai_model: str = "gpt-4o-mini"
+    # Leave unset to hit real OpenAI. Set to point OpenAIProvider at any other
+    # server that speaks the same /v1/chat/completions contract (e.g. an
+    # SGLang/vLLM server exposing an OpenAI-compatible API).
+    openai_base_url: str | None = None
 
     # --- Embeddings ---
     embedding_model: str = "BAAI/bge-small-en-v1.5"
@@ -50,7 +54,11 @@ def get_llm_provider() -> LLMProvider:
 
         if not settings.openai_api_key:
             raise ValueError("OPENAI_API_KEY must be set to use the openai LLM provider")
-        return OpenAIProvider(api_key=settings.openai_api_key, model=settings.openai_model)
+        return OpenAIProvider(
+            api_key=settings.openai_api_key,
+            model=settings.openai_model,
+            base_url=settings.openai_base_url,
+        )
 
     from app.providers.llm.qwen_ollama import QwenOllamaProvider
 

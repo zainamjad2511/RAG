@@ -4,10 +4,12 @@ from app.providers.llm.base import LLMProvider
 
 
 class OpenAIProvider(LLMProvider):
-    """OpenAI-hosted chat completion backend."""
+    """Any backend that speaks the OpenAI chat-completions API contract -
+    OpenAI itself, or a third-party/self-hosted server that mimics it
+    (e.g. an SGLang/vLLM server exposing /v1/chat/completions)."""
 
-    def __init__(self, api_key: str, model: str = "gpt-4o-mini") -> None:
-        self._client = AsyncOpenAI(api_key=api_key)
+    def __init__(self, api_key: str, model: str = "gpt-4o-mini", base_url: str | None = None) -> None:
+        self._client = AsyncOpenAI(api_key=api_key, base_url=base_url)
         self._model = model
 
     async def complete(self, prompt: str, *, system: str | None = None) -> str:
