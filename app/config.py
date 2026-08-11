@@ -1,0 +1,75 @@
+from enum import Enum
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.providers.embeddings.base import EmbeddingProvider
+from app.providers.llm.base import LLMProvider
+from app.providers.reranker.base import Reranker
+from app.providers.vectorstore.base import VectorStore
+
+
+class LLMProviderName(str, Enum):
+    QWEN = "qwen"
+    OPENAI = "openai"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
+    # --- LLM ---
+    llm_provider: LLMProviderName = LLMProviderName.QWEN
+    qwen_base_url: str = "http://localhost:11434"
+    qwen_model: str = "qwen2.5:7b"
+    openai_api_key: str | None = None
+    openai_model: str = "gpt-4o-mini"
+
+    # --- Embeddings ---
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+
+    # --- Vector store ---
+    chroma_persist_path: str = "./data/chroma"
+    chroma_collection: str = "filings"
+
+    # --- Reranker ---
+    reranker_model: str = "BAAI/bge-reranker-base"
+
+    # --- Chunking (used starting V1) ---
+    chunk_size: int = 500
+    chunk_overlap: int = 50
+
+
+settings = Settings()
+
+
+def get_llm_provider() -> LLMProvider:
+    """Build the active LLM provider from settings. This is the only place
+    in the app that decides Qwen vs OpenAI - everything else depends on
+    LLMProvider and never sees this branch."""
+    if settings.llm_provider == LLMProviderName.OPENAI:
+        from app.providers.llm.openai_provider import OpenAIProvider
+
+        if not settings.openai_api_key:
+            raise ValueError("OPENAI_API_KEY must be set to use the openai LLM provider")
+        return OpenAIProvider(api_key=settings.openai_api_key, model=settings.openai_model)
+
+    from app.providers.llm.qwen_ollama import QwenOllamaProvider
+
+    return QwenOllamaProvider(base_url=settings.qwen_base_url, model=settings.qwen_model)
+
+
+def get_embedding_provider() -> EmbeddingProvider:
+    from app.providers.embeddings.bge_local import BGELocalEmbedder
+
+    return BGELocalEmbedder(model_name=settings.embedding_model)
+
+
+def get_vector_store() -> VectorStore:
+    from app.providers.vectorstore.chroma_store import ChromaStore
+
+    return ChromaStore(persist_path=settings.chroma_persist_path, collection_name=settings.chroma_collection)
+
+
+def get_reranker() -> Reranker:
+    from app.providers.reranker.bge_reranker import BGEReranker
+
+    return BGEReranker(model_name=settings.reranker_model)
