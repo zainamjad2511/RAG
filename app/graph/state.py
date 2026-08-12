@@ -1,0 +1,19 @@
+from typing import TypedDict
+
+from app.providers.vectorstore.base import RetrievedChunk
+
+
+class Message(TypedDict):
+    role: str
+    content: str
+
+
+class GraphState(TypedDict):
+    session_id: str
+    query: str
+    rewritten_query: str | None
+    history: list[Message]
+    needs_rag: bool | None
+    retrieved_docs: list[RetrievedChunk]
+    retry_count: int
+    final_response: str | None
