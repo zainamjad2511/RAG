@@ -1,4 +1,5 @@
 from enum import Enum
+from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -45,6 +46,11 @@ class Settings(BaseSettings):
 settings = Settings()
 
 
+# lru_cache(maxsize=1) makes each factory build its provider once and reuse
+# it for the process lifetime - without this, every /chat request would
+# reconstruct the embedding/reranker model from scratch (real per-call cost,
+# not just a one-time load).
+@lru_cache(maxsize=1)
 def get_llm_provider() -> LLMProvider:
     """Build the active LLM provider from settings. This is the only place
     in the app that decides Qwen vs OpenAI - everything else depends on
@@ -65,18 +71,21 @@ def get_llm_provider() -> LLMProvider:
     return QwenOllamaProvider(base_url=settings.qwen_base_url, model=settings.qwen_model)
 
 
+@lru_cache(maxsize=1)
 def get_embedding_provider() -> EmbeddingProvider:
     from app.providers.embeddings.bge_local import BGELocalEmbedder
 
     return BGELocalEmbedder(model_name=settings.embedding_model)
 
 
+@lru_cache(maxsize=1)
 def get_vector_store() -> VectorStore:
     from app.providers.vectorstore.chroma_store import ChromaStore
 
     return ChromaStore(persist_path=settings.chroma_persist_path, collection_name=settings.chroma_collection)
 
 
+@lru_cache(maxsize=1)
 def get_reranker() -> Reranker:
     from app.providers.reranker.bge_reranker import BGEReranker
 
