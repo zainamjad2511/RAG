@@ -5,6 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.providers.embeddings.base import EmbeddingProvider
 from app.providers.llm.base import LLMProvider
+from app.providers.logstore.base import LogStore
 from app.providers.reranker.base import Reranker
 from app.providers.vectorstore.base import VectorStore
 
@@ -41,6 +42,9 @@ class Settings(BaseSettings):
     # --- Chunking (used starting V1) ---
     chunk_size: int = 500
     chunk_overlap: int = 50
+
+    # --- Log store (used starting V2) ---
+    log_db_path: str = "./data/agentic_rag.db"
 
 
 settings = Settings()
@@ -90,3 +94,10 @@ def get_reranker() -> Reranker:
     from app.providers.reranker.bge_reranker import BGEReranker
 
     return BGEReranker(model_name=settings.reranker_model)
+
+
+@lru_cache(maxsize=1)
+def get_log_store() -> LogStore:
+    from app.providers.logstore.sqlite_store import SQLiteLogStore
+
+    return SQLiteLogStore(db_path=settings.log_db_path)
