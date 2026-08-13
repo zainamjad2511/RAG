@@ -4,6 +4,7 @@ from functools import lru_cache
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.providers.embeddings.base import EmbeddingProvider
+from app.providers.keyword.base import KeywordStore
 from app.providers.llm.base import LLMProvider
 from app.providers.logstore.base import LogStore
 from app.providers.reranker.base import Reranker
@@ -45,6 +46,9 @@ class Settings(BaseSettings):
 
     # --- Log store (used starting V2) ---
     log_db_path: str = "./data/agentic_rag.db"
+
+    # --- Keyword store / hybrid retrieval (used starting V2) ---
+    bm25_persist_path: str = "./data/bm25_index.pkl"
 
 
 settings = Settings()
@@ -101,3 +105,10 @@ def get_log_store() -> LogStore:
     from app.providers.logstore.sqlite_store import SQLiteLogStore
 
     return SQLiteLogStore(db_path=settings.log_db_path)
+
+
+@lru_cache(maxsize=1)
+def get_keyword_store() -> KeywordStore:
+    from app.providers.keyword.bm25_store import BM25KeywordStore
+
+    return BM25KeywordStore(persist_path=settings.bm25_persist_path)

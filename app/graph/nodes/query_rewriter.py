@@ -1,7 +1,7 @@
 from app.config import get_llm_provider
 from app.graph.state import GraphState
 
-REWRITER_SYSTEM_PROMPT = (
+SYSTEM_PROMPT = (
     "You rewrite a user's latest question into a standalone question, using "
     "the conversation history to resolve pronouns, references, and implicit "
     "context (e.g. 'What about Tesla?' after a question about Apple revenue "
@@ -19,5 +19,5 @@ async def query_rewriter_node(state: GraphState) -> dict:
     prompt = f"Conversation history:\n{history_text}\n\nLatest question: {state['query']}"
 
     llm = get_llm_provider()
-    rewritten = await llm.complete(prompt, system=REWRITER_SYSTEM_PROMPT)
+    rewritten = await llm.complete(prompt, system=SYSTEM_PROMPT)
     return {"rewritten_query": rewritten.strip()}
