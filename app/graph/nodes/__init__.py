@@ -1,3 +1,4 @@
+from app.graph.nodes.control import fallback_node, increment_retry_node
 from app.graph.nodes.evaluator import evaluator_node
 from app.graph.nodes.generator import generator_node
 from app.graph.nodes.orchestrator import orchestrator_node
@@ -13,4 +14,6 @@ __all__ = [
     "rerank_node",
     "evaluator_node",
     "generator_node",
+    "increment_retry_node",
+    "fallback_node",
 ]

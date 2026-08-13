@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     # --- Keyword store / hybrid retrieval (used starting V2) ---
     bm25_persist_path: str = "./data/bm25_index.pkl"
 
+    # --- Agentic loop (used starting V2) ---
+    max_retries: int = 2
+
 
 settings = Settings()
 

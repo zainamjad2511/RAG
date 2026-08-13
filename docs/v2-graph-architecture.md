@@ -27,8 +27,8 @@ flowchart TD
     classDef done fill:#4ade80,stroke:#166534,color:#052e16,stroke-width:2px
     classDef pending fill:#e5e7eb,stroke:#9ca3af,color:#374151,stroke-dasharray: 5 5
 
-    class QR,ORCH,RET,RERANK,EVAL,GEN done
-    class RETRY,FALLBACK,LOG pending
+    class QR,ORCH,RET,RERANK,EVAL,GEN,RETRY,FALLBACK done
+    class LOG pending
 ```
 
 ## Status detail
@@ -41,8 +41,10 @@ flowchart TD
 | Rerank | `app/graph/nodes/rerank.py` | ✅ Built, live-verified (cross-encoder reordering confirmed) |
 | Document Relevance Evaluator | `app/graph/nodes/evaluator.py` | ✅ Built, live-verified (correctly flagged a known-weak Tesla numeric retrieval as insufficient, and a genuine JNJ match as sufficient) |
 | Main Generator | `app/graph/nodes/generator.py` | ✅ Built, live-verified (grounded RAG answer + correct no-RAG conversational fallback, both confirmed) |
-| Retry / fallback conditional edges | `app/graph/build_graph.py` | ⬜ Not started |
+| Retry / fallback conditional edges | `app/graph/build_graph.py` | ✅ Built, live-verified (retry loop hit `max_retries`, fallback fired correctly on exhausted retries) |
 | Log to LogStore (history + request_logs) | — | ⬜ Interface + SQLite impl built (`app/providers/logstore/`), not yet called from the graph |
-| Full graph wiring | `app/graph/build_graph.py` | ⬜ Not started — nodes are individually tested but not yet connected as a runnable `StateGraph` |
+| Full graph wiring | `app/graph/build_graph.py` | ✅ Built, live-verified — all 3 routing paths confirmed end-to-end: RAG success, no-RAG conversational, retry-exhausted fallback |
 
-Note: right now each node above has been tested by calling it directly in isolation (or chained manually in a test script) — none of them are wired together as an actual LangGraph `StateGraph` yet. That wiring is `build_graph.py`, still pending.
+**Known quality gap found during end-to-end testing** (not a graph-wiring bug): the Orchestrator misclassified a clearly factual question ("Tesla exact vehicle production number for Q2 2025") as not needing retrieval, causing the LLM to answer from its own assumptions instead of retrieving. The graph itself behaved correctly given that decision - this is a prompt/model quality issue to revisit later (V5 eval territory, or the orchestrator guardrail improvement discussed earlier), not something to fix by changing the graph structure.
+
+Remaining before V2 is fully done: wire `LogStore` calls into the graph/`/chat` (history read/write, request performance logging), then swap `/chat` from V1's linear pipeline to invoking this graph.
