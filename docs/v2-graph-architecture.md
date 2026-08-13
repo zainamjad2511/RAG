@@ -27,8 +27,8 @@ flowchart TD
     classDef done fill:#4ade80,stroke:#166534,color:#052e16,stroke-width:2px
     classDef pending fill:#e5e7eb,stroke:#9ca3af,color:#374151,stroke-dasharray: 5 5
 
-    class QR,ORCH,RET,RERANK done
-    class GEN,EVAL,RETRY,FALLBACK,LOG pending
+    class QR,ORCH,RET,RERANK,EVAL done
+    class GEN,RETRY,FALLBACK,LOG pending
 ```
 
 ## Status detail
@@ -39,7 +39,7 @@ flowchart TD
 | Orchestrator | `app/graph/nodes/orchestrator.py` | ✅ Built, live-verified (factual vs conversational routing confirmed) |
 | Retrieve (dense + BM25 + RRF) | `app/graph/nodes/retrieve.py` | ✅ Built, live-verified (RRF math + real-corpus fusion confirmed) |
 | Rerank | `app/graph/nodes/rerank.py` | ✅ Built, live-verified (cross-encoder reordering confirmed) |
-| Document Relevance Evaluator | — | ⬜ Not started |
+| Document Relevance Evaluator | `app/graph/nodes/evaluator.py` | ✅ Built, live-verified (correctly flagged a known-weak Tesla numeric retrieval as insufficient, and a genuine JNJ match as sufficient) |
 | Main Generator | — | ⬜ Not started (V1's `/chat` logic needs to move here) |
 | Retry / fallback conditional edges | `app/graph/build_graph.py` | ⬜ Not started |
 | Log to LogStore (history + request_logs) | — | ⬜ Interface + SQLite impl built (`app/providers/logstore/`), not yet called from the graph |

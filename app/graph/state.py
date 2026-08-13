@@ -15,5 +15,6 @@ class GraphState(TypedDict):
     history: list[Message]
     needs_rag: bool | None
     retrieved_docs: list[RetrievedChunk]
+    docs_sufficient: bool | None
     retry_count: int
     final_response: str | None
