@@ -96,6 +96,16 @@ async def chat(request: ChatRequest) -> ChatResponse:
         result["retry_count"],
         len(result["retrieved_docs"]),
         answer == FALLBACK_MESSAGE,
+        extra={
+            "event": "chat_request",
+            "session_id": session_id,
+            "query": request.query,
+            "total_ms": round(total_ms, 1),
+            "used_rag": bool(result["needs_rag"]),
+            "retry_count": result["retry_count"],
+            "chunks_retrieved": len(result["retrieved_docs"]),
+            "hit_fallback": answer == FALLBACK_MESSAGE,
+        },
     )
 
     sources = [

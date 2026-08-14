@@ -42,12 +42,30 @@ def _instrumented(name: str, node_fn: NodeFn) -> NodeFn:
 
     async def wrapped(state: GraphState) -> dict:
         session_id = state.get("session_id")
-        logger.info("session=%s node=%s START", session_id, name)
+        logger.info(
+            "session=%s node=%s START",
+            session_id,
+            name,
+            extra={"event": "node_start", "session_id": session_id, "node": name},
+        )
         t0 = time.perf_counter()
         update = await node_fn(state)
         elapsed_ms = (time.perf_counter() - t0) * 1000
         summary = {k: _summarize(v) for k, v in update.items()}
-        logger.info("session=%s node=%s END elapsed=%.0fms update=%s", session_id, name, elapsed_ms, summary)
+        logger.info(
+            "session=%s node=%s END elapsed=%.0fms update=%s",
+            session_id,
+            name,
+            elapsed_ms,
+            summary,
+            extra={
+                "event": "node_end",
+                "session_id": session_id,
+                "node": name,
+                "elapsed_ms": round(elapsed_ms, 1),
+                "update": summary,
+            },
+        )
         return update
 
     return wrapped
