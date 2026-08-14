@@ -1,4 +1,8 @@
+import logging
+import time
+from collections.abc import Awaitable, Callable
 from functools import lru_cache
+from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -15,6 +19,38 @@ from app.graph.nodes import (
     retrieve_node,
 )
 from app.graph.state import GraphState
+
+logger = logging.getLogger("agentic_rag.graph")
+
+NodeFn = Callable[[GraphState], Awaitable[dict]]
+
+
+def _summarize(value: Any) -> Any:
+    """Keep log lines readable - full chunk lists/long text would flood
+    the log, so summarize them instead of dropping the field entirely."""
+    if isinstance(value, list):
+        return f"<{len(value)} items>"
+    if isinstance(value, str) and len(value) > 150:
+        return value[:150] + "..."
+    return value
+
+
+def _instrumented(name: str, node_fn: NodeFn) -> NodeFn:
+    """Wrap a node with start/end/timing/output logging. Applied once per
+    node at registration time (below) so every node - current and future -
+    gets this for free without editing the node's own file."""
+
+    async def wrapped(state: GraphState) -> dict:
+        session_id = state.get("session_id")
+        logger.info("session=%s node=%s START", session_id, name)
+        t0 = time.perf_counter()
+        update = await node_fn(state)
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        summary = {k: _summarize(v) for k, v in update.items()}
+        logger.info("session=%s node=%s END elapsed=%.0fms update=%s", session_id, name, elapsed_ms, summary)
+        return update
+
+    return wrapped
 
 
 def _route_after_rewriter(state: GraphState) -> str:
@@ -39,14 +75,14 @@ def _route_after_evaluator(state: GraphState) -> str:
 def build_graph() -> CompiledStateGraph:
     graph = StateGraph(GraphState)
 
-    graph.add_node("query_rewriter", query_rewriter_node)
-    graph.add_node("orchestrator", orchestrator_node)
-    graph.add_node("retrieve", retrieve_node)
-    graph.add_node("rerank", rerank_node)
-    graph.add_node("evaluator", evaluator_node)
-    graph.add_node("generator", generator_node)
-    graph.add_node("increment_retry", increment_retry_node)
-    graph.add_node("fallback", fallback_node)
+    graph.add_node("query_rewriter", _instrumented("query_rewriter", query_rewriter_node))
+    graph.add_node("orchestrator", _instrumented("orchestrator", orchestrator_node))
+    graph.add_node("retrieve", _instrumented("retrieve", retrieve_node))
+    graph.add_node("rerank", _instrumented("rerank", rerank_node))
+    graph.add_node("evaluator", _instrumented("evaluator", evaluator_node))
+    graph.add_node("generator", _instrumented("generator", generator_node))
+    graph.add_node("increment_retry", _instrumented("increment_retry", increment_retry_node))
+    graph.add_node("fallback", _instrumented("fallback", fallback_node))
 
     graph.add_edge(START, "query_rewriter")
     graph.add_conditional_edges(
