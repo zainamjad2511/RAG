@@ -1,10 +1,15 @@
 import logging
 import time
+import uuid
 
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from app.config import get_embedding_provider, get_llm_provider, get_vector_store
+from app.config import get_log_store
+from app.graph.build_graph import get_compiled_graph
+from app.graph.nodes.control import FALLBACK_MESSAGE
+from app.graph.state import GraphState
+from app.providers.logstore.base import RequestLog
 
 logger = logging.getLogger("agentic_rag.chat")
 router = APIRouter()
@@ -19,7 +24,7 @@ def approx_tokens(text: str) -> int:
 
 class ChatRequest(BaseModel):
     query: str
-    top_k: int = 5
+    session_id: str | None = None
 
 
 class Source(BaseModel):
@@ -32,48 +37,65 @@ class Source(BaseModel):
 class ChatResponse(BaseModel):
     answer: str
     sources: list[Source]
-
-
-def build_prompt(query: str, context_chunks: list[str]) -> str:
-    context = "\n\n".join(context_chunks)
-    return (
-        f"Context from SEC filings:\n{context}\n\n"
-        f"Question: {query}\n\n"
-        "Answer using only the context above. If the context doesn't contain "
-        "the answer, say so instead of guessing."
-    )
+    session_id: str
 
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest) -> ChatResponse:
-    embedder = get_embedding_provider()
-    store = get_vector_store()
-    llm = get_llm_provider()
+    session_id = request.session_id or str(uuid.uuid4())
+    log_store = get_log_store()
+    graph = get_compiled_graph()
+
+    history = log_store.get_history(session_id)
+
+    state: GraphState = {
+        "session_id": session_id,
+        "query": request.query,
+        "rewritten_query": None,
+        "history": history,
+        "needs_rag": None,
+        "retrieved_docs": [],
+        "docs_sufficient": None,
+        "retry_count": 0,
+        "final_response": None,
+    }
 
     t_start = time.perf_counter()
+    result = await graph.ainvoke(state)
+    total_ms = (time.perf_counter() - t_start) * 1000
 
-    query_vector = embedder.embed([request.query])[0]
-    retrieved = store.query(query_vector, top_k=request.top_k)
-    t_retrieved = time.perf_counter()
+    answer = result["final_response"]
+    log_store.add_message(session_id, "user", request.query)
+    log_store.add_message(session_id, "assistant", answer)
 
-    prompt = build_prompt(request.query, [chunk.text for chunk in retrieved])
-    answer = await llm.complete(prompt)
-    t_done = time.perf_counter()
-
-    retrieval_ms = (t_retrieved - t_start) * 1000
-    generation_ms = (t_done - t_retrieved) * 1000
-    prompt_tokens = approx_tokens(prompt)
-    completion_tokens = approx_tokens(answer)
+    log_store.log_request(
+        RequestLog(
+            session_id=session_id,
+            query=request.query,
+            rewritten_query=result["rewritten_query"],
+            used_rag=bool(result["needs_rag"]),
+            retry_count=result["retry_count"],
+            chunks_retrieved=len(result["retrieved_docs"]),
+            # Per-node timing (retrieval vs generation split across 4 LLM
+            # calls now) isn't instrumented yet - total_ms is accurate,
+            # the split is deferred to the later observability/logs pass.
+            retrieval_ms=0.0,
+            generation_ms=total_ms,
+            total_ms=total_ms,
+            prompt_tokens=approx_tokens(request.query),
+            completion_tokens=approx_tokens(answer),
+            hit_fallback=answer == FALLBACK_MESSAGE,
+        )
+    )
 
     logger.info(
-        "chat request: retrieval=%.0fms generation=%.0fms total=%.0fms "
-        "chunks=%d prompt_tokens~=%d completion_tokens~=%d",
-        retrieval_ms,
-        generation_ms,
-        retrieval_ms + generation_ms,
-        len(retrieved),
-        prompt_tokens,
-        completion_tokens,
+        "chat request: session=%s total=%.0fms used_rag=%s retry_count=%d chunks=%d hit_fallback=%s",
+        session_id,
+        total_ms,
+        result["needs_rag"],
+        result["retry_count"],
+        len(result["retrieved_docs"]),
+        answer == FALLBACK_MESSAGE,
     )
 
     sources = [
@@ -83,6 +105,6 @@ async def chat(request: ChatRequest) -> ChatResponse:
             chunk_index=chunk.metadata["chunk_index"],
             score=chunk.score,
         )
-        for chunk in retrieved
+        for chunk in result["retrieved_docs"]
     ]
-    return ChatResponse(answer=answer, sources=sources)
+    return ChatResponse(answer=answer, sources=sources, session_id=session_id)

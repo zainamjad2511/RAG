@@ -7,8 +7,9 @@ provider interfaces via config.py's factories, zero hardcoded vendor calls.
 import asyncio
 import time
 
-from app.config import get_embedding_provider, get_llm_provider, get_vector_store
+from app.config import get_embedding_provider, get_llm_provider, settings
 from app.providers.vectorstore.base import Chunk
+from app.providers.vectorstore.chroma_store import ChromaStore
 
 FACT = "Apple reported total net sales of $391 billion for fiscal year 2025."
 QUESTION = "What were Apple's total net sales for fiscal year 2025?"
@@ -16,7 +17,11 @@ QUESTION = "What were Apple's total net sales for fiscal year 2025?"
 
 async def main() -> None:
     embedder = get_embedding_provider()
-    store = get_vector_store()
+    # Deliberately NOT get_vector_store() - that points at the real,
+    # production-data path (settings.chroma_persist_path). Using it here
+    # once silently polluted the real corpus with this throwaway fact,
+    # which later got retrieved for a real query and broke response parsing.
+    store = ChromaStore(persist_path=f"{settings.chroma_persist_path}_smoketest", collection_name="smoketest")
     llm = get_llm_provider()
 
     t0 = time.time()

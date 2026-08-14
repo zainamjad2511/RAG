@@ -42,9 +42,10 @@ flowchart TD
 | Document Relevance Evaluator | `app/graph/nodes/evaluator.py` | ✅ Built, live-verified (correctly flagged a known-weak Tesla numeric retrieval as insufficient, and a genuine JNJ match as sufficient) |
 | Main Generator | `app/graph/nodes/generator.py` | ✅ Built, live-verified (grounded RAG answer + correct no-RAG conversational fallback, both confirmed) |
 | Retry / fallback conditional edges | `app/graph/build_graph.py` | ✅ Built, live-verified (retry loop hit `max_retries`, fallback fired correctly on exhausted retries) |
-| Log to LogStore (history + request_logs) | — | ⬜ Interface + SQLite impl built (`app/providers/logstore/`), not yet called from the graph |
+| Log to LogStore (history + request_logs) | `app/api/chat.py` | ✅ Wired in, live-verified — multi-turn conversation confirmed working across two real requests sharing a `session_id` |
 | Full graph wiring | `app/graph/build_graph.py` | ✅ Built, live-verified — all 3 routing paths confirmed end-to-end: RAG success, no-RAG conversational, retry-exhausted fallback |
+| `/chat` runs the graph | `app/api/chat.py` | ✅ Done - replaced V1's linear pipeline entirely |
 
-**Known quality gap found during end-to-end testing** (not a graph-wiring bug): the Orchestrator misclassified a clearly factual question ("Tesla exact vehicle production number for Q2 2025") as not needing retrieval, causing the LLM to answer from its own assumptions instead of retrieving. The graph itself behaved correctly given that decision - this is a prompt/model quality issue to revisit later (V5 eval territory, or the orchestrator guardrail improvement discussed earlier), not something to fix by changing the graph structure.
-
-Remaining before V2 is fully done: wire `LogStore` calls into the graph/`/chat` (history read/write, request performance logging), then swap `/chat` from V1's linear pipeline to invoking this graph.
+**V2 is functionally complete.** Two known quality gaps found during end-to-end testing (neither is a graph-wiring bug):
+1. The Orchestrator misclassified a clearly factual question ("Tesla exact vehicle production number for Q2 2025") as not needing retrieval, causing the LLM to answer from its own assumptions instead of retrieving. The graph behaved correctly given that decision - this is prompt/model quality, deferred to the later logs-driven refinement pass.
+2. A stray chunk from the V0 smoke test (`scripts/smoke_test_v0.py`) had polluted the production Chroma store (same default persist path), got retrieved for a real query, and crashed `/chat`'s response parsing since it lacked real ingestion metadata. Fixed: stray chunk deleted from the store, and the smoke test now uses an isolated persist path so it can never write into production data again.

@@ -1,3 +1,5 @@
+from functools import lru_cache
+
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
@@ -65,3 +67,8 @@ def build_graph() -> CompiledStateGraph:
     graph.add_edge("fallback", END)
 
     return graph.compile()
+
+
+@lru_cache(maxsize=1)
+def get_compiled_graph() -> CompiledStateGraph:
+    return build_graph()
