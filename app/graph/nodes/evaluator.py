@@ -1,4 +1,5 @@
 from app.config import get_llm_provider
+from app.graph.context import build_context
 from app.graph.state import GraphState
 
 SYSTEM_PROMPT = (
@@ -11,7 +12,7 @@ SYSTEM_PROMPT = (
 
 
 async def evaluator_node(state: GraphState) -> dict:
-    docs_text = "\n\n".join(chunk.text for chunk in state["retrieved_docs"])
+    docs_text = build_context(state["retrieved_docs"])
     prompt = (
         f"Original question: {state['query']}\n"
         f"Rewritten question: {state['rewritten_query']}\n\n"

@@ -1,4 +1,5 @@
 from app.config import get_llm_provider
+from app.graph.context import build_context
 from app.graph.state import GraphState
 
 RAG_SYSTEM_PROMPT = (
@@ -20,7 +21,7 @@ def _build_prompt(state: GraphState) -> str:
     history_block = f"Conversation history:\n{history_text}\n\n" if history_text else ""
 
     if state["retrieved_docs"]:
-        context = "\n\n".join(chunk.text for chunk in state["retrieved_docs"])
+        context = build_context(state["retrieved_docs"])
         return (
             f"{history_block}Context from SEC filings:\n{context}\n\n"
             f"Original question: {state['query']}\n"

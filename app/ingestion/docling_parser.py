@@ -3,13 +3,14 @@ from dataclasses import dataclass
 from docling.document_converter import DocumentConverter
 from docling_core.types.doc.document import TableItem, TextItem
 
-from app.ingestion.table_handler import table_to_markdown
+from app.ingestion.table_handler import extract_row_labels, table_to_markdown
 
 
 @dataclass
 class ParsedTable:
     id: str
     markdown: str
+    row_labels: list[str]
 
 
 @dataclass
@@ -18,7 +19,7 @@ class ParsedFiling:
     tables: list[ParsedTable]
 
 
-def parse_filing_with_tables(path: str) -> ParsedFiling:
+def parse_filing_with_tables(path: str, doc_id: str) -> ParsedFiling:
     converter = DocumentConverter()
     result = converter.convert(path)
     doc = result.document
@@ -31,8 +32,10 @@ def parse_filing_with_tables(path: str) -> ParsedFiling:
             markdown = table_to_markdown(item)
             if not markdown:
                 continue  # tiny/boilerplate tables clean_table_rows() drops entirely
-            table_id = f"table-{len(tables)}"
-            tables.append(ParsedTable(id=table_id, markdown=markdown))
+            # doc_id-prefixed so ids stay globally unique across the whole
+            # corpus, not just within one filing.
+            table_id = f"{doc_id}-table-{len(tables)}"
+            tables.append(ParsedTable(id=table_id, markdown=markdown, row_labels=extract_row_labels(item)))
             text_parts.append(f"[TABLE:{table_id}]")
         elif isinstance(item, TextItem):
             text = item.text.strip()

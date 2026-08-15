@@ -63,3 +63,18 @@ def table_to_markdown(table) -> str:
     header, body = rows[0], rows[1:]
     df = pd.DataFrame(body, columns=[h or f"col_{i}" for i, h in enumerate(header)])
     return df.to_markdown(index=False)
+
+
+def extract_row_labels(table) -> list[str]:
+    """First-column values from each data row (e.g. "Diluted", "Net income").
+    A one-sentence table summary can easily omit a specific line item a
+    table actually contains - these labels get appended to what's embedded
+    so exact-term (BM25) search can still find the table even when the
+    summary's semantic gist misses it."""
+    rows = clean_table_rows(table)
+    if len(rows) < 2:
+        return []
+
+    labels = [row[0] for row in rows[1:] if row[0]]
+    # de-dupe while preserving order
+    return list(dict.fromkeys(labels))

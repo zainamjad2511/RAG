@@ -44,5 +44,11 @@ async def retrieve_node(state: GraphState) -> dict:
     dense_results = vector_store.query(query_vector, top_k=10)
     sparse_results = keyword_store.query(query, top_k=10)
 
-    fused = rrf_fuse(dense_results, sparse_results, top_k=5)
+    # Fuse to a *wide* candidate pool (not the final answer set) - a chunk
+    # that only ranks in one of the two lists (e.g. an exact BM25 term match
+    # with no dense-embedding overlap) can lose the RRF race against chunks
+    # double-counted from both lists, even when it's the actually-correct
+    # answer. Reranking downstream is what should make the precise final
+    # cut, using real relevance instead of rank-position math.
+    fused = rrf_fuse(dense_results, sparse_results, top_k=15)
     return {"retrieved_docs": fused}

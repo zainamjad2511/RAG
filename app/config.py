@@ -8,6 +8,7 @@ from app.providers.keyword.base import KeywordStore
 from app.providers.llm.base import LLMProvider
 from app.providers.logstore.base import LogStore
 from app.providers.reranker.base import Reranker
+from app.providers.tablestore.base import TableStore
 from app.providers.vectorstore.base import VectorStore
 
 
@@ -115,3 +116,13 @@ def get_keyword_store() -> KeywordStore:
     from app.providers.keyword.bm25_store import BM25KeywordStore
 
     return BM25KeywordStore(persist_path=settings.bm25_persist_path)
+
+
+@lru_cache(maxsize=1)
+def get_table_store() -> TableStore:
+    from app.providers.tablestore.sqlite_store import SQLiteTableStore
+
+    # Same db file as LogStore (different table) - simplest option while the
+    # data volume is this small; would split out if that ever becomes a
+    # contention/scale concern.
+    return SQLiteTableStore(db_path=settings.log_db_path)

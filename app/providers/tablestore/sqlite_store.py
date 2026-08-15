@@ -1,0 +1,37 @@
+import sqlite3
+from pathlib import Path
+
+from app.providers.tablestore.base import TableRecord, TableStore
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS tables (
+    id TEXT PRIMARY KEY,
+    doc_id TEXT NOT NULL,
+    markdown TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+"""
+
+
+class SQLiteTableStore(TableStore):
+    def __init__(self, db_path: str = "./data/agentic_rag.db") -> None:
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn.executescript(SCHEMA)
+        self._conn.commit()
+
+    def save(self, table: TableRecord) -> None:
+        self._conn.execute(
+            "INSERT OR REPLACE INTO tables (id, doc_id, markdown, summary) VALUES (?, ?, ?, ?)",
+            (table.id, table.doc_id, table.markdown, table.summary),
+        )
+        self._conn.commit()
+
+    def get(self, table_id: str) -> TableRecord | None:
+        row = self._conn.execute(
+            "SELECT id, doc_id, markdown, summary FROM tables WHERE id = ?", (table_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        return TableRecord(id=row[0], doc_id=row[1], markdown=row[2], summary=row[3])
