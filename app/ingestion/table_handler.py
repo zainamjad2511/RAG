@@ -1,0 +1,65 @@
+import re
+from collections import Counter
+
+import pandas as pd
+
+
+def _clean_cell(text: str | None) -> str:
+    return re.sub(r"\s+", " ", text or "").strip()
+
+
+def _build_sparse_grid(table_data) -> list[list[str]]:
+    """One entry per real cell, placed at its start position only - a
+    colspan/rowspan cell's text appears once, not duplicated across every
+    position it visually covers (unlike table.export_to_dataframe())."""
+    grid = [["" for _ in range(table_data.num_cols)] for _ in range(table_data.num_rows)]
+    for cell in table_data.table_cells:
+        text = _clean_cell(cell.text)
+        if text:
+            grid[cell.start_row_offset_idx][cell.start_col_offset_idx] = text
+    return grid
+
+
+def _find_column_groups(table_data) -> list[tuple[int, int]]:
+    """SEC tables rarely mark real <th> headers, so `column_header` on cells
+    isn't reliable, and tables can have multiple stacked header levels (a
+    wide "Years ended" super-header above the real per-year sub-header) -
+    picking "the" header row breaks on those.
+
+    Instead: group rows by their exact set of (start_col, end_col)
+    boundaries and take the most frequent one. Real data rows share a
+    consistent structure and vastly outnumber one-off header/spacer rows,
+    so the majority shape reliably represents the table's true column
+    layout - independent of which row is or isn't "the header"."""
+    rows: dict[int, list[tuple[int, int]]] = {}
+    for cell in table_data.table_cells:
+        rows.setdefault(cell.start_row_offset_idx, []).append((cell.start_col_offset_idx, cell.end_col_offset_idx))
+
+    shape_counts = Counter(tuple(sorted(cells)) for cells in rows.values())
+    most_common_shape, _ = shape_counts.most_common(1)[0]
+    return list(most_common_shape)
+
+
+def clean_table_rows(table) -> list[list[str]]:
+    """Return a clean 2D grid: row 0 is the header, remaining rows are data.
+    Columns/rows that are blank across the board are dropped."""
+    table_data = table.data
+    grid = _build_sparse_grid(table_data)
+    groups = _find_column_groups(table_data)
+
+    merged = [["".join(row[s:e]) for s, e in groups] for row in grid]
+
+    keep_cols = [j for j in range(len(groups)) if any(row[j] for row in merged)]
+    merged = [[row[j] for j in keep_cols] for row in merged]
+    merged = [row for row in merged if any(row)]
+    return merged
+
+
+def table_to_markdown(table) -> str:
+    rows = clean_table_rows(table)
+    if len(rows) < 2:
+        return ""
+
+    header, body = rows[0], rows[1:]
+    df = pd.DataFrame(body, columns=[h or f"col_{i}" for i, h in enumerate(header)])
+    return df.to_markdown(index=False)
