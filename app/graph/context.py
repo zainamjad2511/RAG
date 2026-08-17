@@ -9,22 +9,24 @@ from app.config import get_table_store
 
 
 def context_piece(chunk) -> str:
-    """A table_summary chunk's .text is a lossy summary meant only for
-    retrieval matching - swap it for the exact raw table before it reaches
-    the LLM. A narrative chunk that merely *references* a table keeps its
-    own text (that's the surrounding explanation) and gets the raw table
-    appended alongside it, not replacing it."""
-    table_id = chunk.metadata.get("table_id")
-    if not table_id:
+    """Ingestion embeds each table's summary inline in the surrounding
+    narrative text (not as a separate floating chunk), so chunk.text is
+    always real content worth keeping. table_id metadata (comma-separated
+    if a chunk happens to span more than one table) marks which raw tables
+    to append after it, swapping the lossy embedded summary for exact
+    numbers before the text reaches the LLM."""
+    table_ids = [t for t in chunk.metadata.get("table_id", "").split(",") if t]
+    if not table_ids:
         return chunk.text
 
-    table = get_table_store().get(table_id)
-    if table is None:
+    table_store = get_table_store()
+    tables = [table_store.get(tid) for tid in table_ids]
+    tables = [t for t in tables if t is not None]
+    if not tables:
         return chunk.text
 
-    if chunk.metadata.get("type") == "table_summary":
-        return table.markdown
-    return f"{chunk.text}\n\nReferenced table:\n{table.markdown}"
+    referenced = "\n\n".join(t.markdown for t in tables)
+    return f"{chunk.text}\n\nReferenced table(s):\n{referenced}"
 
 
 def build_context(retrieved_docs: list, max_words: int = 2000) -> str:

@@ -1,27 +1,27 @@
 """
 V3 table-aware ingest pipeline: Docling parse (text + structured tables) ->
-chunk narrative text (preserving table links) -> generate table summaries ->
-embed everything (narrative chunks + table-summary chunks) into the vector
-+ keyword stores -> persist raw tables in TableStore for verbatim lookup at
-generation time.
+generate table summaries -> chunk narrative text, splicing each table's
+summary inline at its original position with a forced chunk boundary around
+it (so the surrounding prose and the table's content get embedded together
+as one semantic unit, without diluting the embedding by also pulling in a
+second unrelated table) -> embed -> upsert into the vector + keyword stores
+-> persist raw tables in TableStore for verbatim lookup at generation time.
 
 Usage: python -m scripts.ingest_v3
 """
 
 import asyncio
-import re
 import time
 from pathlib import Path
 
 from app.config import get_embedding_provider, get_keyword_store, get_table_store, get_vector_store
-from app.ingestion.chunker import chunk_text
+from app.ingestion.chunker import chunk_text_with_tables
 from app.ingestion.docling_parser import parse_filing_with_tables
 from app.ingestion.table_summary import generate_table_summary
 from app.providers.tablestore.base import TableRecord
 from app.providers.vectorstore.base import Chunk
 
 FILINGS_ROOT = Path("sec-edgar-filings")
-TABLE_PLACEHOLDER_RE = re.compile(r"\[TABLE:([\w-]+)\]")
 
 
 def find_filings() -> list[dict]:
@@ -45,52 +45,46 @@ async def ingest_filing(filing: dict) -> tuple[int, int]:
     parsed = parse_filing_with_tables(str(filing["path"]), doc_id=doc_id)
     print(f"  parsed: {len(parsed.tables)} tables, {time.time() - t0:.1f}s")
 
-    # --- Tables: summarize (LLM), persist raw, prepare summary chunks ---
+    # --- Tables: summarize (LLM), persist raw, build the text to splice in ---
     t0 = time.time()
-    table_chunks = []
+    embed_text_by_id = {}
     for table in parsed.tables:
         summary = await generate_table_summary(table.markdown)
         table_store.save(TableRecord(id=table.id, doc_id=doc_id, markdown=table.markdown, summary=summary))
-        # Embed summary + row labels together: a one-sentence summary can
-        # miss a specific line item (e.g. "Diluted" EPS) the table actually
-        # contains - the raw labels let BM25 catch it by exact term even
-        # when the semantic summary doesn't emphasize it. Phrased as a
-        # natural sentence, not a "Row labels: a, b, c" list - the
-        # cross-encoder reranker judges prose-shaped text more reliably
-        # than list-formatted text (confirmed empirically).
+        # Splice summary + row labels into the narrative text, in place of
+        # the table itself: a one-sentence summary can miss a specific line
+        # item (e.g. "Diluted" EPS) the table actually contains - the raw
+        # labels let BM25 catch it by exact term even when the semantic
+        # summary doesn't emphasize it. Phrased as a natural sentence, not a
+        # "Row labels: a, b, c" list - the cross-encoder reranker judges
+        # prose-shaped text more reliably than list-formatted text
+        # (confirmed empirically).
         embed_text = summary
         if table.row_labels:
             embed_text += " This table includes rows for " + ", ".join(table.row_labels) + "."
-        table_chunks.append({"id": table.id, "text": embed_text, "table_id": table.id})
+        embed_text_by_id[table.id] = embed_text
     print(f"  table summaries: {time.time() - t0:.1f}s")
 
-    # --- Narrative text: chunk, detect+strip table placeholders, link metadata ---
-    raw_chunks = chunk_text(parsed.text)
+    # --- Chunk, splicing each table's summary in at its placeholder with a
+    # forced boundary around it (see chunk_text_with_tables docstring). ---
+    raw_chunks = chunk_text_with_tables(parsed.text, embed_text_by_id)
     text_chunks = []
-    for i, chunk_str in enumerate(raw_chunks):
-        table_ids = TABLE_PLACEHOLDER_RE.findall(chunk_str)
-        clean_text = TABLE_PLACEHOLDER_RE.sub("", chunk_str).strip()
-        if not clean_text:
+    for i, chunk in enumerate(raw_chunks):
+        if not chunk["text"]:
             continue
-        text_chunks.append({"id": f"{doc_id}-{i}", "text": clean_text, "table_id": table_ids[0] if table_ids else ""})
+        text_chunks.append({"id": f"{doc_id}-{i}", "text": chunk["text"], "table_id": ",".join(chunk["table_ids"])})
 
-    # --- Embed everything (one batch call each) and upsert ---
-    all_pending = table_chunks + text_chunks
-    vectors = embedder.embed([c["text"] for c in all_pending])
+    # --- Embed and upsert ---
+    vectors = embedder.embed([c["text"] for c in text_chunks])
 
     chunks = [
         Chunk(
             id=c["id"],
             text=c["text"],
             embedding=vector,
-            metadata={
-                **metadata_base,
-                "chunk_index": i,
-                "type": "table_summary" if c in table_chunks else "narrative",
-                "table_id": c["table_id"],
-            },
+            metadata={**metadata_base, "chunk_index": i, "table_id": c["table_id"]},
         )
-        for i, (c, vector) in enumerate(zip(all_pending, vectors))
+        for i, (c, vector) in enumerate(zip(text_chunks, vectors))
     ]
     vector_store.upsert(chunks)
     keyword_store.upsert(chunks)
