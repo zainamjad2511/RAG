@@ -1,0 +1,42 @@
+import sqlite3
+from pathlib import Path
+
+from app.providers.figurestore.base import FigureRecord, FigureStore
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS figures (
+    id TEXT PRIMARY KEY,
+    doc_id TEXT NOT NULL,
+    image BLOB NOT NULL,
+    mime_type TEXT NOT NULL,
+    caption TEXT NOT NULL,
+    transcript TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+"""
+
+
+class SQLiteFigureStore(FigureStore):
+    def __init__(self, db_path: str = "./data/agentic_rag.db") -> None:
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn.executescript(SCHEMA)
+        self._conn.commit()
+
+    def save(self, figure: FigureRecord) -> None:
+        self._conn.execute(
+            "INSERT OR REPLACE INTO figures (id, doc_id, image, mime_type, caption, transcript) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (figure.id, figure.doc_id, figure.image, figure.mime_type, figure.caption, figure.transcript),
+        )
+        self._conn.commit()
+
+    def get(self, figure_id: str) -> FigureRecord | None:
+        row = self._conn.execute(
+            "SELECT id, doc_id, image, mime_type, caption, transcript FROM figures WHERE id = ?", (figure_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        return FigureRecord(
+            id=row[0], doc_id=row[1], image=row[2], mime_type=row[3], caption=row[4], transcript=row[5]
+        )

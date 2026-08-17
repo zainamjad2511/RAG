@@ -4,6 +4,7 @@ from functools import lru_cache
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.providers.embeddings.base import EmbeddingProvider
+from app.providers.figurestore.base import FigureStore
 from app.providers.keyword.base import KeywordStore
 from app.providers.llm.base import LLMProvider
 from app.providers.logstore.base import LogStore
@@ -133,6 +134,15 @@ def get_table_store() -> TableStore:
     # data volume is this small; would split out if that ever becomes a
     # contention/scale concern.
     return SQLiteTableStore(db_path=settings.log_db_path)
+
+
+@lru_cache(maxsize=1)
+def get_figure_store() -> FigureStore:
+    from app.providers.figurestore.sqlite_store import SQLiteFigureStore
+
+    # Same db file as LogStore/TableStore (different table) - same rationale
+    # as get_table_store().
+    return SQLiteFigureStore(db_path=settings.log_db_path)
 
 
 @lru_cache(maxsize=1)
