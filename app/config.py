@@ -10,6 +10,7 @@ from app.providers.logstore.base import LogStore
 from app.providers.reranker.base import Reranker
 from app.providers.tablestore.base import TableStore
 from app.providers.vectorstore.base import VectorStore
+from app.providers.vision.base import VisionProvider
 
 
 class LLMProviderName(str, Enum):
@@ -53,6 +54,12 @@ class Settings(BaseSettings):
 
     # --- Agentic loop (used starting V2) ---
     max_retries: int = 2
+
+    # --- Vision / figure captioning (used starting V4) ---
+    # The main LLM (SGLang server) has no vision projector loaded - Gemini's
+    # free tier is used for image captioning only, at ingestion time.
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-3.5-flash-lite"
 
 
 settings = Settings()
@@ -126,3 +133,12 @@ def get_table_store() -> TableStore:
     # data volume is this small; would split out if that ever becomes a
     # contention/scale concern.
     return SQLiteTableStore(db_path=settings.log_db_path)
+
+
+@lru_cache(maxsize=1)
+def get_vision_provider() -> VisionProvider:
+    from app.providers.vision.gemini_provider import GeminiProvider
+
+    if not settings.gemini_api_key:
+        raise ValueError("GEMINI_API_KEY must be set to use figure captioning")
+    return GeminiProvider(api_key=settings.gemini_api_key, model=settings.gemini_model)
