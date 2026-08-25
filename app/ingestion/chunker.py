@@ -154,10 +154,14 @@ def chunk_document(
     at all.
 
     Returns a list of {"text": str, "table_ids": list[str],
-    "figure_ids": list[str], "parent_section_id": str | None}. Callers
-    without reliable heading signal should use chunk_text_with_assets
-    instead, not this function with an empty heading set - that would just
-    produce one giant unbroken section.
+    "figure_ids": list[str], "parent_section_id": str | None,
+    "page_no": int | None}. `page_no` is the page the chunk's content
+    started on - a citation-granularity approximation, not exact for
+    chunks that happen to straddle a page boundary (see architecture doc
+    §5.1/§6.4 - this is the data citations are built from). Callers without
+    reliable heading signal should use chunk_text_with_assets instead, not
+    this function with an empty heading set - that would just produce one
+    giant unbroken section.
     """
     chunk_size = chunk_size or settings.chunk_size
     chunk_overlap = chunk_overlap or settings.chunk_overlap
@@ -169,9 +173,10 @@ def chunk_document(
     current_table_ids: list[str] = []
     current_figure_ids: list[str] = []
     current_section: str | None = None
+    current_page: int | None = None
 
     def flush(carry_overlap: bool) -> None:
-        nonlocal current_words, current_table_ids, current_figure_ids
+        nonlocal current_words, current_table_ids, current_figure_ids, current_page
         if current_words:
             chunks.append(
                 {
@@ -179,17 +184,23 @@ def chunk_document(
                     "table_ids": list(current_table_ids),
                     "figure_ids": list(current_figure_ids),
                     "parent_section_id": current_section,
+                    "page_no": current_page,
                 }
             )
         current_words = current_words[-chunk_overlap:] if carry_overlap else []
         current_table_ids = []
         current_figure_ids = []
+        # An overlap-carried tail is still (approximately) on the page it
+        # came from, so its page context is preserved, not reset - only a
+        # genuinely fresh start (section/asset boundary) clears it.
+        current_page = current_page if carry_overlap else None
 
     for block in text_blocks:
         if block.is_heading:
             flush(carry_overlap=False)
             current_section = block.text
             current_words = list(block.text.split())
+            current_page = block.page_no
             continue
 
         asset_match = ASSET_PLACEHOLDER_RE.fullmatch(block.text)
@@ -198,12 +209,16 @@ def chunk_document(
             asset_words = asset_texts[asset_id].split()
             if current_table_ids or current_figure_ids or len(current_words) + len(asset_words) > chunk_size:
                 flush(carry_overlap=False)
+            if current_page is None:
+                current_page = block.page_no
             if len(current_words) > ASSET_CONTEXT_WORDS:
                 current_words = current_words[-ASSET_CONTEXT_WORDS:]
             current_words.extend(asset_words)
             (current_table_ids if kind == "TABLE" else current_figure_ids).append(asset_id)
             continue
 
+        if current_page is None:
+            current_page = block.page_no
         for word in block.text.split():
             if len(current_words) >= chunk_size:
                 flush(carry_overlap=True)

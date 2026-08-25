@@ -123,13 +123,24 @@ demo doesn't need them, and building them now would just delay shipping.
   low-severity, doesn't affect correctness, doesn't touch the flagship PTO
   query. Left as a Track 2 polish item, not fixed here.
 
-### Phase 4 — Provenance & citation metadata
-- [ ] Carry source filename + page number into chunk metadata (Section 5.1)
-- [ ] Reuse `reference_linker.py` for table/figure reference detection —
-      check whether its patterns hit anything in this data at all (the
-      handbook likely references policies by name, not "Table N" — expect
-      low/no hits here, that's fine, just confirm nothing breaks)
-- [ ] Manual check: confirm chunk metadata is fully populated as expected
+### Phase 4 — Provenance & citation metadata — DONE
+- [x] Added `page_no` tracking to `chunk_document()` — the page a chunk's
+      content started on, carried from `TextBlock.page_no` (Section 5.1).
+      Preserved across an overlap-carried tail, reset on a genuine fresh
+      start (section/asset boundary)
+- [x] Verified against real data: **100% of chunks have `page_no`
+      populated** on both documents (154/154, 82/82), sequences monotonic
+      and sane
+- [x] Source filename attachment left to the caller (Phase 5's ingestion
+      driver) — `chunk_document` only has document-internal info
+- [x] Tested `reference_linker.py` against real chunk text — **zero hits on
+      both documents**, confirmed rather than assumed. Real reason found:
+      Valve's handbook captions figures as "Fig. 2-2" (abbreviated, dotted
+      chapter.figure numbering) which the current regex doesn't match, and
+      neither document numbers tables in prose at all. No crash, no
+      invented IDs — behaves exactly as designed on data its one pattern
+      doesn't cover. Confirms the Track 2 item (§6.1, generalize the
+      pattern set) is real, not speculative.
 
 ### Phase 5 — Embed + store
 - [ ] Reuse existing embedding provider, vector store, keyword store, table
