@@ -28,10 +28,9 @@ class ChatRequest(BaseModel):
 
 
 class Source(BaseModel):
-    ticker: str
-    form: str
-    chunk_index: int
-    score: float
+    source_filename: str | None
+    doc_title: str | None
+    page_no: int | None
 
 
 class ChatResponse(BaseModel):
@@ -58,6 +57,7 @@ async def chat(request: ChatRequest) -> ChatResponse:
         "docs_sufficient": None,
         "retry_count": 0,
         "final_response": None,
+        "citations": [],
     }
 
     t_start = time.perf_counter()
@@ -110,11 +110,10 @@ async def chat(request: ChatRequest) -> ChatResponse:
 
     sources = [
         Source(
-            ticker=chunk.metadata["ticker"],
-            form=chunk.metadata["form"],
-            chunk_index=chunk.metadata["chunk_index"],
-            score=chunk.score,
+            source_filename=c["source_filename"],
+            doc_title=c["doc_title"],
+            page_no=c["page_no"],
         )
-        for chunk in result["retrieved_docs"]
+        for c in result["citations"]
     ]
     return ChatResponse(answer=answer, sources=sources, session_id=session_id)

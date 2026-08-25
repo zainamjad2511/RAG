@@ -12,7 +12,7 @@ SYSTEM_PROMPT = (
 
 
 async def evaluator_node(state: GraphState) -> dict:
-    docs_text = build_context(state["retrieved_docs"])
+    docs_text, _sources = build_context(state["retrieved_docs"])
     prompt = (
         f"Original question: {state['query']}\n"
         f"Rewritten question: {state['rewritten_query']}\n\n"

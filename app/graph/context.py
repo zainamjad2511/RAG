@@ -58,20 +58,41 @@ def context_piece(chunk) -> str:
     return "\n\n".join(pieces)
 
 
-def build_context(retrieved_docs: list, max_words: int = 2000) -> str:
+def build_context(retrieved_docs: list, max_words: int = 2000) -> tuple[str, list[dict]]:
     """Greedily add pieces (already relevance-ordered by rerank) until
     hitting a word budget. Injecting full raw tables (not just short
     summaries) for several chunks at once can add up fast - a small local
     model (e.g. a 4096-token context Llama) can blow its limit on a prompt
     that a larger model would handle fine. Word count is a conservative
-    proxy for tokens, same reasoning as the chunker's word-based sizing."""
+    proxy for tokens, same reasoning as the chunker's word-based sizing.
+
+    Each piece is prefixed with a "[N]" marker and returns a parallel
+    `sources` list ({"index", "source_filename", "doc_title", "page_no"})
+    - this is what makes citations possible without trusting the LLM to
+    write citation text itself (see docs/multimodal-ingestion-architecture.md
+    §5.1/§6.4): the model is asked to reference [N], never to state a
+    filename or page number on its own, and the caller resolves N against
+    this list - a number the model invents outside 1..len(sources) simply
+    doesn't resolve to anything, the same "never invent an id" discipline
+    already used in reference_linker.py.
+    """
     pieces = []
+    sources: list[dict] = []
     word_count = 0
     for chunk in retrieved_docs:
         piece = context_piece(chunk)
         piece_words = len(piece.split())
         if pieces and word_count + piece_words > max_words:
             break
-        pieces.append(piece)
+        index = len(pieces) + 1
+        pieces.append(f"[{index}] {piece}")
+        sources.append(
+            {
+                "index": index,
+                "source_filename": chunk.metadata.get("source_filename"),
+                "doc_title": chunk.metadata.get("doc_title"),
+                "page_no": chunk.metadata.get("page_no"),
+            }
+        )
         word_count += piece_words
-    return "\n\n".join(pieces)
+    return "\n\n".join(pieces), sources

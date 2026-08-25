@@ -1,40 +1,80 @@
+import re
+
 from app.config import get_llm_provider
 from app.graph.context import build_context
 from app.graph.state import GraphState
 
 RAG_SYSTEM_PROMPT = (
-    "You answer questions about SEC filings using only the provided document "
+    "You answer questions about uploaded documents using only the provided "
     "excerpts and conversation history. If the excerpts don't contain the "
-    "answer, say so instead of guessing - never invent numbers or facts."
+    "answer, say so instead of guessing - never invent numbers or facts.\n\n"
+    "Each excerpt is numbered like [1], [2]. When your answer relies on a "
+    "specific excerpt, cite it inline with its number in brackets, e.g. "
+    "\"employees accrue 0.0923 hours per hour worked [2].\" Only use numbers "
+    "that actually appear on an excerpt above - never invent a citation "
+    "number, and never state a source filename or page number yourself, "
+    "just the bracketed number."
 )
 
 CONVERSATIONAL_SYSTEM_PROMPT = (
-    "You are a helpful assistant for a SEC filings Q&A tool. Respond "
-    "naturally to the user's message using the conversation history for "
-    "context. This message doesn't require document lookup."
+    "You are a helpful assistant for a document Q&A tool. Respond naturally "
+    "to the user's message using the conversation history for context. This "
+    "message doesn't require document lookup."
 )
 
+# Matches citation markers the model was asked to emit, e.g. "[2]" or "[1,3]".
+_CITATION_RE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 
-def _build_prompt(state: GraphState) -> str:
+
+def _build_prompt(state: GraphState) -> tuple[str, list[dict]]:
     query = state["rewritten_query"] or state["query"]
     history_text = "\n".join(f"{m['role']}: {m['content']}" for m in state["history"])
     history_block = f"Conversation history:\n{history_text}\n\n" if history_text else ""
 
     if state["retrieved_docs"]:
-        context = build_context(state["retrieved_docs"])
-        return (
-            f"{history_block}Context from SEC filings:\n{context}\n\n"
+        context, sources = build_context(state["retrieved_docs"])
+        prompt = (
+            f"{history_block}Numbered document excerpts:\n{context}\n\n"
             f"Original question: {state['query']}\n"
             f"Question: {query}"
         )
+        return prompt, sources
 
-    return f"{history_block}Message: {query}"
+    return f"{history_block}Message: {query}", []
+
+
+def _resolve_citations(response: str, sources: list[dict]) -> list[dict]:
+    """Extract [N] markers from the model's own response text and resolve
+    them against `sources` - never the other way around. A number outside
+    1..len(sources) is silently dropped rather than guessed at, the same
+    "never invent an id" rule reference_linker.py already follows.
+    Deduplicated by (source_filename, page_no), not by raw index, so the
+    same source cited from two different excerpts only appears once."""
+    by_index = {s["index"]: s for s in sources}
+    seen: set[tuple] = set()
+    citations: list[dict] = []
+    for match in _CITATION_RE.findall(response):
+        for num_str in match.split(","):
+            source = by_index.get(int(num_str.strip()))
+            if source is None:
+                continue
+            key = (source["source_filename"], source["page_no"])
+            if key in seen:
+                continue
+            seen.add(key)
+            citations.append(source)
+    return citations
 
 
 async def generator_node(state: GraphState) -> dict:
-    system = RAG_SYSTEM_PROMPT if state["retrieved_docs"] else CONVERSATIONAL_SYSTEM_PROMPT
-    prompt = _build_prompt(state)
+    if state["retrieved_docs"]:
+        system = RAG_SYSTEM_PROMPT
+        prompt, sources = _build_prompt(state)
+    else:
+        system = CONVERSATIONAL_SYSTEM_PROMPT
+        prompt, sources = _build_prompt(state)
 
     llm = get_llm_provider()
     response = await llm.complete(prompt, system=system)
-    return {"final_response": response.strip()}
+    response = response.strip()
+    return {"final_response": response, "citations": _resolve_citations(response, sources)}

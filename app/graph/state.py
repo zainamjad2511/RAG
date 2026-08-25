@@ -18,3 +18,4 @@ class GraphState(TypedDict):
     docs_sufficient: bool | None
     retry_count: int
     final_response: str | None
+    citations: list[dict]

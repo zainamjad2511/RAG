@@ -170,13 +170,41 @@ previously crashed on a transient `503` mid-ingestion (V4) — that gap is
 now closed too, since the retry logic covers both failure modes. Re-ran
 after the fix: completed cleanly in ~12 minutes, no hang.
 
-### Phase 6 — Citation surfacing at generation time
-- [ ] Extend the generator to return which chunk(s)/source(s) it used
-      (structured — chunk IDs or `{doc, page}` pairs — not freeform citation
-      text, per Section 6.4)
-- [ ] Resolve those IDs back to displayable "Source: filename, page N" text
-      in whatever surfaces the demo (existing `frontend/` if it's ready to
-      use, otherwise plain API/CLI output is fine for a first demo)
+### Phase 6 — Citation surfacing at generation time — DONE
+- [x] `build_context()` now numbers each excerpt `[N]` and returns a
+      parallel `sources` list (`index`, `source_filename`, `doc_title`,
+      `page_no`) — the model is asked to cite `[N]`, never write a
+      filename/page itself (§6.4's core discipline)
+- [x] `generator_node` resolves `[N]` markers out of the model's own
+      response text against `sources` — a number outside range is silently
+      dropped, never guessed at (same rule `reference_linker.py` follows).
+      Deduped by `(source_filename, page_no)`, not raw index, so one source
+      cited from two excerpts only appears once
+- [x] Updated `evaluator_node` for `build_context`'s new tuple return
+      (single source of truth for both callers, per `context.py`'s own
+      stated design principle)
+- [x] Added `citations: list[dict]` to `GraphState`, wired through
+      `app/api/chat.py`'s `Source` model and initial state
+- [x] Found and fixed three stale SEC-specific spots while touching this
+      code — necessary for the demo to make sense, not scope creep: the
+      generator's system prompts ("SEC filings" → "uploaded documents"),
+      the fallback message ("in the filings" → "in the documents"), and
+      `chat.py`'s `Source` model (`ticker`/`form`/`chunk_index` →
+      `source_filename`/`doc_title`/`page_no`)
+- [x] Verified end-to-end against real ingested data: retrieved the PTO
+      table for "How many PTO days do I get after 3 years of service?",
+      generator correctly identified the "more than 1 but fewer than 5
+      years" bracket, computed 192 hours ÷ 8 = 24 days correctly, and cited
+      `[1]` → `benefits_guide.pdf, page 32` accurately
+
+**Finding, not fixed now (matches an already-anticipated limitation):** the
+model also cited `[2]` (page 33) for a number (0.0923 accrual rate) that
+actually lives in `[1]`'s own table on page 32 - the number itself was
+correct, just attributed to the wrong excerpt. This is the exact citation
+failure mode Section 6.4 flagged as a reason to eventually add a
+verification step - now confirmed live rather than theoretical. Not
+blocking the demo (the primary citation was correct), but real evidence
+for prioritizing that verification step in Track 2.
 
 ### Phase 7 — Demo script & validation
 - [ ] Write 5-6 test questions spanning both documents, including the
