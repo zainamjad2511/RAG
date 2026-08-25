@@ -26,7 +26,7 @@
 
 ## 2. Core Architecture Principles
 
-1. **Provider abstraction everywhere.** Every external dependency (LLM, embedder, vector store, reranker) sits behind an interface. Nodes/business logic never import a vendor SDK directly — they call the interface. This is what makes Qwen ↔ OpenAI swaps, and later per-client LLM choice, a config change instead of a rewrite.
+1. **Provider abstraction everywhere.** Every external dependency (LLM, embedder, vector store, reranker) sits behind an interface. Nodes/business logic never import a vendor SDK directly — they call the interface. This is what makes Qwen ↔ OpenAI swaps, and later per-client LLM choice, a config change instead of a rewrite. **This includes the ingestion/parsing layer, not just query-time providers** — see the expanded note under V4 ("Ingestion as swappable components") for the full breakdown. Identified as a gap post-V4-build: the query-time providers (LLM/embedding/vectorstore/reranker) all got this treatment from V0; ingestion parsing didn't, and needs it just as much for the system to genuinely generalize across data sources/institutions later.
 2. **Config-driven, not hardcoded.** Model names, chunk sizes, retry limits, thresholds all live in a config file/object, not scattered in code.
 3. **Every version ships a working demo.** No version is "done" until you can run it end-to-end and see output.
 4. **Every version gets committed + a short README note.** This is your portfolio paper trail — don't build it all in one branch and squash the history.
@@ -172,6 +172,20 @@ agentic-rag/
 
 **Note:** this is genuinely the hardest version. Don't be surprised if it takes longer than the estimate — budget slack from V6/V7 timeline if needed once semester starts.
 
+### Ingestion as swappable components (architecture gap identified post-V4 build)
+
+Unlike the LLM/embedding/vectorstore/reranker layers, ingestion parsing was never put behind formal interfaces - it was built as one linear script (`docling_parser.py` → `table_handler.py` → `figure_caption.py` → `reference_linker.py` → `chunker.py`) with each step called directly by name, not assembled from swappable pieces. The good news: the *data contracts* passed between these steps (`ParsedFiling`/`ParsedTable`/`ParsedFigure`) are already format-agnostic, so this is a wiring/decomposition gap, not a rewrite. The full picture is **five separate seams**, not one - each is its own decision point that varies independently by data source/institution, and several of the current concrete implementations were empirically tuned against SEC HTML's specific messiness rather than derived generically, so plugging in a new source doesn't make them automatically correct there, just possible to swap out:
+
+1. **Source format parsing** - `DocumentParser` ABC. `HTMLDoclingParser` is the only implementation today. PDF, DOCX, and **audio** (a genuinely new modality, not yet anywhere in this roadmap - needs a transcription/speech-to-text step producing a text stream before anything else in the pipeline can run) would each be their own implementation.
+2. **Table formatting/cleaning** - `TableFormatter` ABC. Today's mode-based row-shape-grouping heuristic (`table_handler.py`) is one strategy, tuned for HTML's missing header tags. A TableFormer-based strategy (for PDF), an LLM-based reformatting strategy (general-purpose fallback), or a no-op passthrough (for already-clean source data) would each be separate implementations - independent of which `DocumentParser` extracted the raw table.
+3. **Figure captioning strategy** - sits on top of `VisionProvider` (already an interface - *which* vision model to call). The strategy *around* it (transcript-detection heuristic, two-tier prompt logic in `figure_caption.py`) is currently hardcoded inline and needs its own interface, since a different source's figures may have no adjacent transcript, a different signal to lean on (alt-text, a real `<figcaption>`), or nothing at all.
+4. **Reference-linking strategy** - `reference_linker.py`'s regex ("Table N"/"Figure N"/"slide N") is one numbering convention. Another institution's documents might use "Exhibit A", "Appendix 3", footnote-only markers, or no numbering at all - this pattern-matching needs to be swappable/configurable per source, not one shared hardcoded regex.
+5. **Chunking/boundary strategy** - `chunk_text_with_assets`'s word-count-window-with-forced-asset-boundary approach is one strategy, built reactively because SEC HTML carries no heading signal Docling can detect. A well-structured PDF might genuinely warrant Docling's own `HybridChunker` instead - this should be a swappable choice per source, not the one approach everything uses.
+
+- [ ] Extract each of the five seams above into its own ABC + factory (mirroring how `LLMProvider`/`get_llm_provider()` works), starting with `DocumentParser` (`HTMLDoclingParser` as the first implementation) since it's the one most other pieces depend on
+- [ ] Add new implementations behind each interface only when an actual new source/institution needs one (PDF parser, audio parser, a second `TableFormatter`, ...) rather than speculatively building variants with nothing to validate them against
+- [ ] Per-source/per-client config picks a combination of implementations across all five seams (which parser, which table formatter, which reference-linking convention, ...) - so a new institution is "assemble the right components" rather than "fork and edit the pipeline" (this is also where V8's per-client config lands, once multi-tenancy is real)
+
 ---
 
 ### V5 — Evaluation Harness + Observability (Sep 5 onward, rolling)
@@ -224,6 +238,7 @@ agentic-rag/
 - [ ] Multi-tenant data isolation (per-client vector namespaces/collections)
 - [ ] User-facing source upload flow (replace your fixed `data/raw_docs` with a real ingestion API)
 - [ ] Per-client provider config (LLM/embedding choice driven by client settings, not a global `.env`) — this is where the V0 provider abstraction pays off directly
+- [ ] Per-client ingestion pipeline config, built on the five-seam component breakdown from V4 ("Ingestion as swappable components"): a new institution/client is a new combination of components (which document parser, table formatter, figure-captioning strategy, reference-linking convention, chunking strategy) selected via config, not a new fork of the pipeline code
 - [ ] Usage-based billing hooks (tied to the cost tracking from V5/V6)
 - [ ] Auth, rate limiting per tenant
 

@@ -5,28 +5,57 @@ sufficiency against incomplete context (a chunk that just references a
 table, with no numbers) and reject it even when the generator would have
 had everything it needed - exactly the bug this was split out to fix."""
 
-from app.config import get_table_store
+from app.config import get_figure_store, get_table_store
+
+
+def _split_ids(chunk, key: str) -> list[str]:
+    return [v for v in chunk.metadata.get(key, "").split(",") if v]
 
 
 def context_piece(chunk) -> str:
-    """Ingestion embeds each table's summary inline in the surrounding
-    narrative text (not as a separate floating chunk), so chunk.text is
-    always real content worth keeping. table_id metadata (comma-separated
-    if a chunk happens to span more than one table) marks which raw tables
-    to append after it, swapping the lossy embedded summary for exact
-    numbers before the text reaches the LLM."""
-    table_ids = [t for t in chunk.metadata.get("table_id", "").split(",") if t]
-    if not table_ids:
-        return chunk.text
+    """Ingestion embeds each table's summary (and each figure's full
+    caption+transcript) inline in the surrounding narrative text, not as a
+    separate floating chunk, so chunk.text is always real content worth
+    keeping on its own.
 
-    table_store = get_table_store()
-    tables = [table_store.get(tid) for tid in table_ids]
-    tables = [t for t in tables if t is not None]
-    if not tables:
-        return chunk.text
+    table_id metadata marks tables whose content is already embedded in
+    this chunk - the raw markdown still gets swapped in, since the embedded
+    text is a deliberately lossy summary (see ingest_v3.py). figure_id
+    marks figures already embedded here too, but nothing further is
+    injected for them - a figure's embedded caption+transcript already IS
+    its exact content, not a summary needing a backstop (see
+    figure_caption.py for why).
 
-    referenced = "\n\n".join(t.markdown for t in tables)
-    return f"{chunk.text}\n\nReferenced table(s):\n{referenced}"
+    ref_table_id/ref_figure_id mark assets this chunk's prose explicitly
+    references ("see note 3 on slide 9") without embedding - since nothing
+    of that asset is otherwise present in chunk.text, its content is always
+    injected for these, table or figure alike.
+    """
+    pieces = [chunk.text]
+
+    table_ids = _split_ids(chunk, "table_id")
+    if table_ids:
+        table_store = get_table_store()
+        tables = [t for tid in table_ids if (t := table_store.get(tid)) is not None]
+        if tables:
+            pieces.append("Referenced table(s):\n" + "\n\n".join(t.markdown for t in tables))
+
+    ref_table_ids = _split_ids(chunk, "ref_table_id")
+    if ref_table_ids:
+        table_store = get_table_store()
+        tables = [t for tid in ref_table_ids if (t := table_store.get(tid)) is not None]
+        if tables:
+            pieces.append("Also referenced elsewhere in this excerpt - table(s):\n" + "\n\n".join(t.markdown for t in tables))
+
+    ref_figure_ids = _split_ids(chunk, "ref_figure_id")
+    if ref_figure_ids:
+        figure_store = get_figure_store()
+        figures = [f for fid in ref_figure_ids if (f := figure_store.get(fid)) is not None]
+        if figures:
+            figure_texts = [f.caption + (f"\n{f.transcript}" if f.transcript else "") for f in figures]
+            pieces.append("Also referenced elsewhere in this excerpt - figure(s):\n" + "\n\n".join(figure_texts))
+
+    return "\n\n".join(pieces)
 
 
 def build_context(retrieved_docs: list, max_words: int = 2000) -> str:

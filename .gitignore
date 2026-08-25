@@ -2,5 +2,3 @@
 __pycache__
 .env
 logs/
-sec-edgar-filings/
-data/
