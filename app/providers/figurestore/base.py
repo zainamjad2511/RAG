@@ -14,6 +14,9 @@ class FigureRecord:
     # for exact numbers, since the caption is vision-model-inferred and the
     # main answering LLM has no vision to cross-check it against.
     transcript: str | None
+    # Source page, when the parser can supply one - same citation rationale
+    # as TableRecord.page_no.
+    page_no: int | None = None
 
 
 class FigureStore(ABC):

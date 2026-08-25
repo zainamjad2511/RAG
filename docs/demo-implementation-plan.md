@@ -142,16 +142,33 @@ demo doesn't need them, and building them now would just delay shipping.
       doesn't cover. Confirms the Track 2 item (§6.1, generalize the
       pattern set) is real, not speculative.
 
-### Phase 5 — Embed + store
-- [ ] Reuse existing embedding provider, vector store, keyword store, table
-      store as-is (no changes expected here)
-- [ ] Write a simple ingestion driver for the two demo docs — a script is
-      fine for demo scope, the full async job pipeline is Track 2
-- [ ] Use deterministic chunk IDs + upsert (Section 8.3's idempotency
-      requirement) even in this simple script, so re-running during
-      development is always safe
-- [ ] Run ingestion end to end, verify chunk counts, spot-check a few
-      chunks' content directly
+### Phase 5 — Embed + store — DONE
+- [x] Extended `TableRecord`/`FigureRecord` (+ their SQLite schemas) with
+      `page_no`, so a `ref_table_id`/`ref_figure_id` citation can resolve
+      back to a source page even when that asset wasn't directly embedded
+      in the retrieved chunk (completes the citation data chain from §5.1)
+- [x] Wrote `scripts/ingest_demo.py` — parses both demo PDFs, summarizes
+      tables, captions figures, heading-aware chunks, embeds, upserts into
+      vector store + keyword store + table store + figure store
+- [x] Deterministic chunk IDs (`{doc_id}-{i}`) + upsert semantics (§8.3)
+- [x] Ran end to end successfully: **234 chunks** from both documents (82
+      from the Valve handbook, 152 from the benefits guide), in ~12 minutes
+      total including two full parses and ~97 real LLM/vision API calls
+- [x] Spot-checked: the flagship PTO table (`benefits-guide-table-20`, page
+      32) persisted with an accurate, number-free LLM summary and its full
+      raw markdown intact
+
+**Real bug found and fixed during this phase — not a demo-only issue:**
+`GeminiProvider.caption_image()` had **no timeout at all**. The first
+ingestion attempt hung for **almost 2 hours** on a single figure-caption
+call — an established but silent network connection, zero CPU progress,
+no error, nothing in the log. Only caught by noticing CPU time had stopped
+advancing relative to wall-clock time. Fixed with `asyncio.wait_for`
+(45s timeout) plus bounded retry with backoff (3 attempts) in
+`app/providers/vision/gemini_provider.py`. This is the same code path that
+previously crashed on a transient `503` mid-ingestion (V4) — that gap is
+now closed too, since the retry logic covers both failure modes. Re-ran
+after the fix: completed cleanly in ~12 minutes, no hang.
 
 ### Phase 6 — Citation surfacing at generation time
 - [ ] Extend the generator to return which chunk(s)/source(s) it used

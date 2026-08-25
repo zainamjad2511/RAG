@@ -8,6 +8,11 @@ class TableRecord:
     doc_id: str  # e.g. "AAPL-10-K-0000320193-25-000079"
     markdown: str
     summary: str
+    # Source page, when the parser can supply one (see
+    # docs/multimodal-ingestion-architecture.md §5.1) - needed to resolve a
+    # ref_table_id citation back to "Source: filename, page N" even when
+    # this table isn't the chunk directly retrieved.
+    page_no: int | None = None
 
 
 class TableStore(ABC):

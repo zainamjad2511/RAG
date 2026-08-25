@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS figures (
     mime_type TEXT NOT NULL,
     caption TEXT NOT NULL,
     transcript TEXT,
+    page_no INTEGER,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 """
@@ -25,18 +26,27 @@ class SQLiteFigureStore(FigureStore):
 
     def save(self, figure: FigureRecord) -> None:
         self._conn.execute(
-            "INSERT OR REPLACE INTO figures (id, doc_id, image, mime_type, caption, transcript) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (figure.id, figure.doc_id, figure.image, figure.mime_type, figure.caption, figure.transcript),
+            "INSERT OR REPLACE INTO figures (id, doc_id, image, mime_type, caption, transcript, page_no) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                figure.id,
+                figure.doc_id,
+                figure.image,
+                figure.mime_type,
+                figure.caption,
+                figure.transcript,
+                figure.page_no,
+            ),
         )
         self._conn.commit()
 
     def get(self, figure_id: str) -> FigureRecord | None:
         row = self._conn.execute(
-            "SELECT id, doc_id, image, mime_type, caption, transcript FROM figures WHERE id = ?", (figure_id,)
+            "SELECT id, doc_id, image, mime_type, caption, transcript, page_no FROM figures WHERE id = ?",
+            (figure_id,),
         ).fetchone()
         if row is None:
             return None
         return FigureRecord(
-            id=row[0], doc_id=row[1], image=row[2], mime_type=row[3], caption=row[4], transcript=row[5]
+            id=row[0], doc_id=row[1], image=row[2], mime_type=row[3], caption=row[4], transcript=row[5], page_no=row[6]
         )

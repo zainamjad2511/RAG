@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS tables (
     doc_id TEXT NOT NULL,
     markdown TEXT NOT NULL,
     summary TEXT NOT NULL,
+    page_no INTEGER,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 """
@@ -23,15 +24,15 @@ class SQLiteTableStore(TableStore):
 
     def save(self, table: TableRecord) -> None:
         self._conn.execute(
-            "INSERT OR REPLACE INTO tables (id, doc_id, markdown, summary) VALUES (?, ?, ?, ?)",
-            (table.id, table.doc_id, table.markdown, table.summary),
+            "INSERT OR REPLACE INTO tables (id, doc_id, markdown, summary, page_no) VALUES (?, ?, ?, ?, ?)",
+            (table.id, table.doc_id, table.markdown, table.summary, table.page_no),
         )
         self._conn.commit()
 
     def get(self, table_id: str) -> TableRecord | None:
         row = self._conn.execute(
-            "SELECT id, doc_id, markdown, summary FROM tables WHERE id = ?", (table_id,)
+            "SELECT id, doc_id, markdown, summary, page_no FROM tables WHERE id = ?", (table_id,)
         ).fetchone()
         if row is None:
             return None
-        return TableRecord(id=row[0], doc_id=row[1], markdown=row[2], summary=row[3])
+        return TableRecord(id=row[0], doc_id=row[1], markdown=row[2], summary=row[3], page_no=row[4])
