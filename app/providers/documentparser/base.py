@@ -38,6 +38,7 @@ class TextBlock:
 
     text: str
     page_no: int | None = None
+    is_heading: bool = False
 
 
 @dataclass

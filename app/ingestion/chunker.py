@@ -131,3 +131,83 @@ def chunk_text_with_assets(
         )
 
     return chunks
+
+
+def chunk_document(
+    text_blocks: list,
+    asset_texts: dict[str, str],
+    chunk_size: int | None = None,
+    chunk_overlap: int | None = None,
+) -> list[dict]:
+    """Heading-aware chunking strategy (Seam 5's default when reliable
+    heading structure exists - see docs/multimodal-ingestion-architecture.md).
+    Not a different algorithm from chunk_text_with_assets, an extension of
+    it: the same one-asset-per-chunk forced boundary and ASSET_CONTEXT_WORDS
+    cap apply here too, plus a forced boundary at every heading transition.
+    Operates on ParsedDocument.text_blocks (page/heading-tagged units)
+    rather than a flat placeholder string, since that structure is exactly
+    what's needed to know where a section starts.
+
+    Unlike an asset boundary, overlap is never carried across a heading
+    boundary - blending the tail of one section into the next section's
+    first chunk would defeat the point of having clean section boundaries
+    at all.
+
+    Returns a list of {"text": str, "table_ids": list[str],
+    "figure_ids": list[str], "parent_section_id": str | None}. Callers
+    without reliable heading signal should use chunk_text_with_assets
+    instead, not this function with an empty heading set - that would just
+    produce one giant unbroken section.
+    """
+    chunk_size = chunk_size or settings.chunk_size
+    chunk_overlap = chunk_overlap or settings.chunk_overlap
+    if chunk_overlap >= chunk_size:
+        raise ValueError("chunk_overlap must be smaller than chunk_size")
+
+    chunks: list[dict] = []
+    current_words: list[str] = []
+    current_table_ids: list[str] = []
+    current_figure_ids: list[str] = []
+    current_section: str | None = None
+
+    def flush(carry_overlap: bool) -> None:
+        nonlocal current_words, current_table_ids, current_figure_ids
+        if current_words:
+            chunks.append(
+                {
+                    "text": " ".join(current_words),
+                    "table_ids": list(current_table_ids),
+                    "figure_ids": list(current_figure_ids),
+                    "parent_section_id": current_section,
+                }
+            )
+        current_words = current_words[-chunk_overlap:] if carry_overlap else []
+        current_table_ids = []
+        current_figure_ids = []
+
+    for block in text_blocks:
+        if block.is_heading:
+            flush(carry_overlap=False)
+            current_section = block.text
+            current_words = list(block.text.split())
+            continue
+
+        asset_match = ASSET_PLACEHOLDER_RE.fullmatch(block.text)
+        if asset_match:
+            kind, asset_id = asset_match.group(1), asset_match.group(2)
+            asset_words = asset_texts[asset_id].split()
+            if current_table_ids or current_figure_ids or len(current_words) + len(asset_words) > chunk_size:
+                flush(carry_overlap=False)
+            if len(current_words) > ASSET_CONTEXT_WORDS:
+                current_words = current_words[-ASSET_CONTEXT_WORDS:]
+            current_words.extend(asset_words)
+            (current_table_ids if kind == "TABLE" else current_figure_ids).append(asset_id)
+            continue
+
+        for word in block.text.split():
+            if len(current_words) >= chunk_size:
+                flush(carry_overlap=True)
+            current_words.append(word)
+
+    flush(carry_overlap=False)
+    return chunks

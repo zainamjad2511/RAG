@@ -4,7 +4,7 @@ from pathlib import Path
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.pipeline_options import PdfPipelineOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
-from docling_core.types.doc.document import PictureItem, TableItem, TextItem
+from docling_core.types.doc.document import PictureItem, SectionHeaderItem, TableItem, TextItem
 
 from app.ingestion.table_handler import extract_row_labels, table_to_markdown
 from app.providers.documentparser.base import (
@@ -128,6 +128,17 @@ class DoclingPdfParser(DocumentParser):
                     )
                 )
                 text_blocks.append(TextBlock(text=f"[FIGURE:{figure_id}]", page_no=page_no))
+
+            elif isinstance(item, SectionHeaderItem):
+                # Checked before TextItem: SectionHeaderItem is a subclass
+                # of TextItem, so this branch must come first or headings
+                # silently fall through as plain text (confirmed live -
+                # that's exactly what happened before this check existed).
+                text = item.text.strip()
+                if not text:
+                    continue
+                page_no, _bbox = _provenance(item)
+                text_blocks.append(TextBlock(text=text, page_no=page_no, is_heading=True))
 
             elif isinstance(item, TextItem):
                 text = item.text.strip()

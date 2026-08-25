@@ -88,19 +88,40 @@ demo doesn't need them, and building them now would just delay shipping.
       even with the placeholder headers, and it doesn't affect the
       flagship PTO query (clean single-row header).
 
-### Phase 3 — Seam 5: Chunking (heading-aware default)
-- [ ] Check whether Docling actually extracts real `SectionHeaderItem`s
-      from these PDFs (this is the first real chance to confirm the
-      heading-aware default is viable — SEC HTML never had this signal)
-- [ ] If heading signal exists: implement/wire a heading-aware chunking
-      strategy
-- [ ] Keep `chunk_text_with_assets` (word-window + forced boundary) as the
-      fallback for any stretch without heading signal
-- [ ] Add `parent_section_id` to chunk metadata (Section 5.4 / 6.2) — even
-      though parent-document retrieval logic itself is Track 2, capture the
-      data now while chunking is being built, not later
-- [ ] Manual check: inspect a sample of chunks, confirm sane boundaries and
-      sizes
+### Phase 3 — Seam 5: Chunking (heading-aware default) — DONE
+- [x] Confirmed real heading structure exists in both PDFs — **135 headers**
+      in the benefits guide, **57** in the Valve handbook (SEC HTML had
+      zero; this is the first real evidence the heading-aware default is
+      viable, not just theoretically possible)
+- [x] Added `SectionHeaderItem` detection to `DoclingPdfParser` (must be
+      checked before the generic `TextItem` branch, since
+      `SectionHeaderItem` is a subclass of it — confirmed empirically)
+- [x] Added `is_heading` to `TextBlock`
+- [x] Implemented `chunk_document()` in `chunker.py` — extends the existing
+      asset-boundary logic (same one-asset-per-chunk rule, same
+      `ASSET_CONTEXT_WORDS` cap) with a forced boundary at every heading
+      transition; overlap never carries across a section boundary
+- [x] Deliberately did **not** hand this to Docling's own `HybridChunker` —
+      that was tested and rejected earlier in this project for a reason
+      independent of heading signal (it fragments every table into
+      per-row sub-chunks); building on our own proven table-safe logic was
+      the right call even now that headings exist
+- [x] `chunk_text_with_assets` (flat string, no headings) kept as-is for
+      the fallback case
+- [x] `parent_section_id` populated per chunk (§5.4/§6.2)
+- [x] Verified against real data — **zero chunks with more than one asset**
+      (the core safety property held), every table/figure landed in its
+      own chunk, section counts matched the real heading counts
+
+**Findings from this phase, carried forward:**
+- Minimum chunk size dipped to 1-2 words in testing — investigated
+  directly rather than assumed away. Mostly a test-script artifact (a
+  throwaway 3-word placeholder stood in for real figure captions, which
+  will be full sentences once Phase 5 wires in `figure_caption.py`). The
+  one genuine remaining pattern is a heading with little/no body text
+  before the next boundary (e.g. a lone `"Risks"` chunk) — real but
+  low-severity, doesn't affect correctness, doesn't touch the flagship PTO
+  query. Left as a Track 2 polish item, not fixed here.
 
 ### Phase 4 — Provenance & citation metadata
 - [ ] Carry source filename + page number into chunk metadata (Section 5.1)
