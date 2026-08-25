@@ -55,9 +55,31 @@ def clean_table_rows(table) -> list[list[str]]:
     return merged
 
 
+# Matches both consecutive dot leaders ("..........") and space-separated
+# ones (". . . . ."). Confirmed live: two different real PDFs render the
+# same visual dot-leader concept as text differently - a benefits guide
+# used the consecutive form, a Valve handbook used the spaced form. Neither
+# alone would have caught both.
+_DOT_LEADER_RE = re.compile(r"(?:\.\s*){4,}")
+
+
+def _looks_like_table_of_contents(rows: list[list[str]]) -> bool:
+    """DocLayNet occasionally misclassifies a table-of-contents page (dot
+    leaders connecting an entry to a page number, e.g. "Medical Plans
+    .......... 5") as a real table - confirmed live on two independent real
+    PDFs (a benefits guide and an employee handbook), so this isn't a
+    one-off fluke worth ignoring. A real data table's cells essentially
+    never contain a run of 4+ dots; a ToC's overwhelmingly do."""
+    cells = [cell for row in rows for cell in row if cell]
+    if not cells:
+        return False
+    dot_leader_count = sum(1 for cell in cells if _DOT_LEADER_RE.search(cell))
+    return dot_leader_count / len(cells) > 0.3
+
+
 def table_to_markdown(table) -> str:
     rows = clean_table_rows(table)
-    if len(rows) < 2:
+    if len(rows) < 2 or _looks_like_table_of_contents(rows):
         return ""
 
     header, body = rows[0], rows[1:]

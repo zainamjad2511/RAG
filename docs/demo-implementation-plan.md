@@ -65,16 +65,28 @@ demo doesn't need them, and building them now would just delay shipping.
   page (dot-leader formatting like "...... 2") got misdetected as a real
   table by TableFormer. Noted for Phase 2, not fixed here.
 
-### Phase 2 — Seam 2: `TableFormatter` (reuse, verify against real PDFs)
-- [ ] Wire `table_handler.py`'s `table_to_markdown`/`extract_row_labels`
-      against the new `ParsedDocument`'s table items
-- [ ] Verify specifically against the benefits-guide PDF's tables — these
-      are real PDF tables (not the messy SEC HTML this code was originally
-      tuned against), so this is the first real test of whether the
-      existing heuristic generalizes or needs the "trust Docling's own
-      header flags first" refinement from the architecture doc's Seam 2
-- [ ] If it needs the refinement to produce correct output, do it now — if
-      it already works, note that and defer the refinement to Track 2
+### Phase 2 — Seam 2: `TableFormatter` (reuse, verify against real PDFs) — DONE
+- [x] `table_handler.py`'s `table_to_markdown`/`extract_row_labels` already
+      wired in via `DoclingPdfParser` (Phase 1) — confirmed working against
+      both real PDFs
+- [x] Verified against real tables — **the flagship PTO accrual table
+      (benefits guide, page 32) extracted cleanly**: correct tenure
+      brackets, accrual rates, hour/day maximums. Dental, vision, HSA, and
+      401k tables equally clean.
+- [x] Found and fixed a real bug: DocLayNet misclassified table-of-contents
+      pages as real tables on **both** documents (dot-leader entries like
+      "Medical Plans .......... 5"). Added `_looks_like_table_of_contents`
+      to `table_handler.py` — required two iterations, since the two real
+      documents rendered dot leaders differently (consecutive dots in the
+      benefits guide, space-separated dots in the Valve handbook); the
+      regex now catches both. Re-verified against both PDFs after the fix.
+- [x] Confirmed but **not fixing now**: multi-level header tables (e.g. the
+      premium tables with "Average Monthly / Per Pay Period" sub-headers)
+      collapse to `col_N` placeholders — this is the "trust Docling's own
+      header flags first" refinement already planned for Track 2 (Seam 2).
+      Deferred because the data values are still present and locatable
+      even with the placeholder headers, and it doesn't affect the
+      flagship PTO query (clean single-row header).
 
 ### Phase 3 — Seam 5: Chunking (heading-aware default)
 - [ ] Check whether Docling actually extracts real `SectionHeaderItem`s
