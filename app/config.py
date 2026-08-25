@@ -3,6 +3,7 @@ from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.providers.documentparser.base import DocumentParser, UnsupportedFormatError
 from app.providers.embeddings.base import EmbeddingProvider
 from app.providers.figurestore.base import FigureStore
 from app.providers.keyword.base import KeywordStore
@@ -61,6 +62,9 @@ class Settings(BaseSettings):
     # free tier is used for image captioning only, at ingestion time.
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.5-flash-lite"
+
+    # --- Document parsing (used starting the multi-modal ingestion rebuild) ---
+    max_document_size_mb: int = 200
 
 
 settings = Settings()
@@ -143,6 +147,20 @@ def get_figure_store() -> FigureStore:
     # Same db file as LogStore/TableStore (different table) - same rationale
     # as get_table_store().
     return SQLiteFigureStore(db_path=settings.log_db_path)
+
+
+@lru_cache(maxsize=1)
+def get_document_parser(format: str = "pdf") -> DocumentParser:
+    """Seam 1 factory. Only "pdf" exists today (DoclingPdfParser) - other
+    formats are separate implementations of the same DocumentParser
+    contract, added when an actual source needs them (see
+    docs/multimodal-ingestion-architecture.md, Seam 1)."""
+    if format != "pdf":
+        raise UnsupportedFormatError(f"No DocumentParser implementation for format: {format!r}")
+
+    from app.providers.documentparser.docling_parser import DoclingPdfParser
+
+    return DoclingPdfParser(max_size_mb=settings.max_document_size_mb)
 
 
 @lru_cache(maxsize=1)

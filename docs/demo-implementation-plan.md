@@ -18,28 +18,52 @@ to attach to the Upwork/Fiverr gig.
 Scoped deliberately to **PDF only**. Other formats are Track 2's job — the
 demo doesn't need them, and building them now would just delay shipping.
 
-### Phase 0 — Demo source data
-- [ ] Fetch Basecamp's public employee handbook, assembled as one or more PDFs
-- [ ] Find/prepare a realistic benefits-guide-style PDF with real tables
-      (PTO accrual by tenure, insurance plan comparison, 401k match tiers)
-- [ ] Store both under a demo data directory (e.g. `data/demo_docs/`)
-- [ ] Sanity check: both are real text-layer PDFs, not scanned images, not corrupted
+### Phase 0 — Demo source data — DONE
+- [x] Fetch a real, well-known employee handbook PDF — used Valve's official
+      "Handbook for New Employees" (official Steam CDN source), 37 pages
+- [x] Find/prepare a realistic benefits-guide-style PDF with real tables —
+      used SSM Health's real employee benefits booklet, 48 pages, confirmed
+      real numeric tables (dental premiums, surcharges) on inspection
+- [x] Stored both under `data/demo_docs/` (`valve_employee_handbook.pdf`,
+      `benefits_guide.pdf`)
+- [x] Verified both are real text-layer PDFs via `pypdfium2` — confirmed
+      extractable text on both, including the benefits guide's tables
 
-### Phase 1 — Seam 1: `DocumentParser` (PDF-only scope)
-- [ ] Define the `DocumentParser` ABC: raw file → `ParsedDocument {text, tables, figures}`
-- [ ] Rename `ParsedFiling` → `ParsedDocument` (generic naming, matches the
-      architecture doc's Seam 1 design)
-- [ ] Implement `DoclingPdfParser` — Docling-backed, PDF format only for now
-- [ ] Carry Docling's `prov` data (page number, bbox) through into each
-      parsed item — this is what Section 5.1 depends on; don't discard it
-      this time
-- [ ] Minimal failure handling: corrupted file, no-text-layer/scanned PDF
-      (detect and report clearly — full OCR fallback can wait for Track 2),
-      an oversized-file guard
-- [ ] Factory function (`get_document_parser(format)`) — even with one
-      implementation today, keep the seam shape so Track 2 slots in cleanly
-- [ ] Manual check: parse both demo PDFs, print item counts (tables/figures/
-      text blocks) and confirm they look sane
+### Phase 1 — Seam 1: `DocumentParser` (PDF-only scope) — DONE
+- [x] Defined the `DocumentParser` ABC in `app/providers/documentparser/base.py`
+      (follows the same ABC+factory shape as the other providers, e.g.
+      `VisionProvider`/`get_vision_provider()`)
+- [x] `ParsedDocument {text, text_blocks, tables, figures}` — `text_blocks`
+      added beyond the original `ParsedFiling` shape specifically to carry
+      per-block page numbers without forcing a chunker rewrite yet
+- [x] Implemented `DoclingPdfParser` in
+      `app/providers/documentparser/docling_parser.py`
+- [x] Carried Docling's `prov` data (page number, bbox) through into
+      `ParsedTable`/`ParsedFigure`/`TextBlock`
+- [x] Failure handling: `DocumentParseError` hierarchy (`CorruptedDocumentError`,
+      `NoTextLayerError`, `DocumentTooLargeError`, `UnsupportedFormatError`),
+      file-size guard before parsing starts
+- [x] Factory function `get_document_parser(format="pdf")` added to `app/config.py`
+- [x] Manual check against real data — **both demo PDFs parsed successfully**:
+      benefits guide (48pg) in 250s → 515 text blocks / 31 tables / 22 figures;
+      Valve handbook (37pg) in 173s → 327 text blocks / 2 tables / 44 figures.
+      Page numbers confirmed correct on sampled tables.
+
+**Findings from this phase, carried forward:**
+- **OCR must stay disabled by default** (`do_ocr=False` in the pipeline
+  options) — Docling's default OCR fallback triggered on a blank cover
+  page and nearly took the whole machine down via swap thrashing (system
+  had only 259MB free RAM, swap 4.0GB/4.0GB full) before this was found and
+  fixed. OCR is explicit Track 2 scope anyway (§6.6) — this isn't a
+  shortcut, it's the plan already in place, just discovered the hard way
+  that leaving Docling's default on is actively dangerous on this hardware.
+- **§8.7's CPU-only throughput concern is now demonstrated, not
+  hypothetical** — a single 48-page PDF took over 4 minutes on this
+  machine. Real constraint to keep in mind as Track 2 scales up document
+  count/size.
+- **False-positive table detection**: the benefits guide's table-of-contents
+  page (dot-leader formatting like "...... 2") got misdetected as a real
+  table by TableFormer. Noted for Phase 2, not fixed here.
 
 ### Phase 2 — Seam 2: `TableFormatter` (reuse, verify against real PDFs)
 - [ ] Wire `table_handler.py`'s `table_to_markdown`/`extract_row_labels`
