@@ -20,13 +20,14 @@ def mock_log_store():
 
 def test_list_sessions(mock_log_store):
     mock_log_store.list_sessions.return_value = [
-        {"session_id": "1", "last_message_at": "2024-01-01T00:00:00", "message_count": 5},
-        {"session_id": "2", "last_message_at": "2023-01-01T00:00:00", "message_count": 2},
+        {"session_id": "1", "title": "What is the PTO policy?", "last_message_at": "2024-01-01T00:00:00", "message_count": 5},
+        {"session_id": "2", "title": "hi there", "last_message_at": "2023-01-01T00:00:00", "message_count": 2},
     ]
     response = client.get("/sessions")
     assert response.status_code == 200
     assert len(response.json()) == 2
     assert response.json()[0]["session_id"] == "1"
+    assert response.json()[0]["title"] == "What is the PTO policy?"
 
 def test_get_session(mock_log_store):
     mock_log_store.get_history.return_value = [

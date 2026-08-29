@@ -42,7 +42,10 @@ class LogStore(ABC):
 
     @abstractmethod
     def list_sessions(self) -> list[dict]:
-        """Return a list of dicts with keys: session_id, last_message_at, message_count, ordered by recency."""
+        """Return a list of dicts with keys: session_id, title, last_message_at,
+        message_count, ordered by recency. `title` is derived from the first
+        message in the conversation (truncated), not stored separately - a
+        conversation's title is always implicit in its own first message."""
         raise NotImplementedError
 
     @abstractmethod

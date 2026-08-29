@@ -32,6 +32,19 @@ CREATE TABLE IF NOT EXISTS request_logs (
 );
 """
 
+_TITLE_MAX_CHARS = 50
+
+
+def _truncate_title(text: str | None) -> str:
+    """Collapse whitespace/newlines (a question can span lines) and cap at
+    _TITLE_MAX_CHARS - a sidebar row has no room for a multi-line question."""
+    if not text:
+        return "New conversation"
+    collapsed = " ".join(text.split())
+    if len(collapsed) <= _TITLE_MAX_CHARS:
+        return collapsed
+    return collapsed[:_TITLE_MAX_CHARS].rstrip() + "..."
+
 
 class SQLiteLogStore(LogStore):
     def __init__(self, db_path: str = "./data/agentic_rag.db") -> None:
@@ -85,16 +98,33 @@ class SQLiteLogStore(LogStore):
         self._conn.commit()
 
     def list_sessions(self) -> list[dict]:
+        # Title = the session's first message (always the user's opening
+        # question - add_message() writes "user" before "assistant" for
+        # every turn, and `id` gives a reliable insertion order that
+        # created_at's one-second resolution can't). A correlated subquery
+        # keeps this a derived view over `messages` rather than a second
+        # table to keep in sync.
         rows = self._conn.execute(
             """
-            SELECT session_id, max(created_at) as last_message_at, count(*) as message_count
-            FROM messages
-            GROUP BY session_id
+            SELECT
+                m.session_id,
+                (SELECT content FROM messages first_msg
+                 WHERE first_msg.session_id = m.session_id
+                 ORDER BY first_msg.id ASC LIMIT 1) as title,
+                max(m.created_at) as last_message_at,
+                count(*) as message_count
+            FROM messages m
+            GROUP BY m.session_id
             ORDER BY last_message_at DESC
             """
         ).fetchall()
         return [
-            {"session_id": row[0], "last_message_at": row[1], "message_count": row[2]}
+            {
+                "session_id": row[0],
+                "title": _truncate_title(row[1]),
+                "last_message_at": row[2],
+                "message_count": row[3],
+            }
             for row in rows
         ]
 

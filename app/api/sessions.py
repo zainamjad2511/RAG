@@ -7,6 +7,7 @@ router = APIRouter()
 
 class SessionSummary(BaseModel):
     session_id: str
+    title: str
     last_message_at: str
     message_count: int
 

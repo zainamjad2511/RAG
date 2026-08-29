@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from unittest.mock import MagicMock, patch
 
-from app.api.documents import router
+from app.api.documents import router, run_ingestion_task
 from app.ingestion.status import UploadStatus
 
 app = FastAPI()
@@ -25,6 +25,18 @@ def mock_vector_store():
         vector_store.list_documents.return_value = []
         mock.return_value = vector_store
         yield vector_store
+
+@pytest.fixture
+def mock_all_stores():
+    """All four stores run_ingestion_task's rollback path sweeps on failure."""
+    with (
+        patch("app.api.documents.get_vector_store") as vs,
+        patch("app.api.documents.get_keyword_store") as ks,
+        patch("app.api.documents.get_table_store") as ts,
+        patch("app.api.documents.get_figure_store") as fs,
+    ):
+        stores = {"vector": vs.return_value, "keyword": ks.return_value, "table": ts.return_value, "figure": fs.return_value}
+        yield stores
 
 def test_upload_non_pdf():
     response = client.post("/documents", files={"file": ("test.txt", b"Hello", "text/plain")})
@@ -65,4 +77,54 @@ def test_list_documents(mock_ledger, mock_vector_store):
     assert data[1] == {"doc_id": "doc2", "filename": "test2.pdf", "status": "failed", "error": "Err"}
     assert data[2] == {"doc_id": "doc3", "filename": "test3.pdf", "status": "ready", "error": None}
     assert data[3] == {"doc_id": "doc4", "filename": "test4.pdf", "status": "ready", "error": None}
+
+
+# --- rollback on failed ingestion -----------------------------------------
+#
+# Real bug found in review: on a failed ingestion, the ledger was marked
+# "failed" but nothing cleaned up any table/figure rows already written by
+# the partially-completed pipeline run. Since doc_id is a fresh uuid4 on
+# every upload, a retry never revisits (and so never cleans up) the failed
+# one - the orphaned rows would sit in SQLite forever.
+
+def test_a_failed_ingestion_rolls_back_all_four_stores(mock_ledger, mock_all_stores):
+    with patch("app.api.documents.ingest_document", side_effect=RuntimeError("corrupt PDF")):
+        run_ingestion_task("doc-x", "/tmp/doc-x.pdf", "doc-x.pdf")
+
+    for name, store in mock_all_stores.items():
+        store.delete_by_doc.assert_called_once_with("doc-x"), f"{name} store was not rolled back"
+
+
+def test_a_failed_ingestion_still_marks_the_ledger_failed(mock_ledger, mock_all_stores):
+    with patch("app.api.documents.ingest_document", side_effect=RuntimeError("corrupt PDF")):
+        run_ingestion_task("doc-x", "/tmp/doc-x.pdf", "doc-x.pdf")
+
+    mock_ledger.set_status.assert_called_with("doc-x", "doc-x.pdf", "failed", "corrupt PDF")
+
+
+def test_a_successful_ingestion_does_not_touch_any_store_directly(mock_ledger, mock_all_stores):
+    """delete_by_doc is only a failure-path rollback here - the pre-ingest
+    idempotency sweep already lives inside ingest_document() itself, not
+    duplicated at this layer."""
+    with patch("app.api.documents.ingest_document", return_value=(5, 1, 2)):
+        run_ingestion_task("doc-x", "/tmp/doc-x.pdf", "doc-x.pdf")
+
+    for store in mock_all_stores.values():
+        store.delete_by_doc.assert_not_called()
+    mock_ledger.set_status.assert_called_with("doc-x", "doc-x.pdf", "ready")
+
+
+def test_one_store_failing_to_roll_back_does_not_block_the_others_or_the_ledger(mock_ledger, mock_all_stores):
+    """Best-effort cleanup: a broken store during rollback must not prevent
+    the other three from being cleaned, and must not leave the upload stuck
+    in "processing" forever."""
+    mock_all_stores["table"].delete_by_doc.side_effect = RuntimeError("db locked")
+
+    with patch("app.api.documents.ingest_document", side_effect=RuntimeError("corrupt PDF")):
+        run_ingestion_task("doc-x", "/tmp/doc-x.pdf", "doc-x.pdf")
+
+    mock_all_stores["vector"].delete_by_doc.assert_called_once_with("doc-x")
+    mock_all_stores["keyword"].delete_by_doc.assert_called_once_with("doc-x")
+    mock_all_stores["figure"].delete_by_doc.assert_called_once_with("doc-x")
+    mock_ledger.set_status.assert_called_with("doc-x", "doc-x.pdf", "failed", "corrupt PDF")
 

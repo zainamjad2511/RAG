@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, BackgroundTasks, HTTPException, UploadFile
 from pydantic import BaseModel
 
-from app.config import get_vector_store
+from app.config import get_figure_store, get_keyword_store, get_table_store, get_vector_store
 from app.graph.corpus import reset_cache
 from app.ingestion.pipeline import ingest_document
 from app.ingestion.status import get_status_ledger
@@ -34,7 +34,21 @@ def run_ingestion_task(doc_id: str, path: str, filename: str):
         ledger.set_status(doc_id, filename, "ready")
         reset_cache()
     except Exception as e:
-        logging.getLogger("agentic_rag.ingestion").exception("Ingestion failed")
+        logger = logging.getLogger("agentic_rag.ingestion")
+        logger.exception("Ingestion failed")
+
+        # Roll back rather than leave partial rows behind. ingest_document()
+        # can fail after some table/figure records were already saved but
+        # before the chunks that would reference them were ever embedded and
+        # upserted - without this, those rows become permanently orphaned:
+        # doc_id is a fresh uuid4 on every upload, so a retry never revisits
+        # (and never cleans up) the failed one.
+        for store in (get_vector_store(), get_keyword_store(), get_table_store(), get_figure_store()):
+            try:
+                store.delete_by_doc(doc_id)
+            except Exception:
+                logger.exception("Rollback delete_by_doc failed for store=%s doc_id=%s", type(store).__name__, doc_id)
+
         ledger.set_status(doc_id, filename, "failed", str(e))
 
 
