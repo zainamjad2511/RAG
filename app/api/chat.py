@@ -73,12 +73,26 @@ async def chat(request: ChatRequest, fastapi_request: Request):
                     break
 
                 if event_type == "custom":
-                    # This is a delta from generator_node (get_stream_writer)
-                    yield f"event: delta\ndata: {json.dumps({'text': payload})}\n\n"
+                    if isinstance(payload, dict) and payload.get("type") == "start":
+                        # generator_node's own "I'm about to begin" signal -
+                        # emitted here, before any delta, so the status line
+                        # shows *before* the answer starts appearing rather
+                        # than after (the "updates" event below only fires
+                        # once the node has already finished, which for a
+                        # streaming node is too late).
+                        yield f"event: status\ndata: {json.dumps({'stage': 'generator', 'label': STATUS_LABELS['generator']})}\n\n"
+                    else:
+                        # A plain-string token delta from generator_node.
+                        yield f"event: delta\ndata: {json.dumps({'text': payload})}\n\n"
                 elif event_type == "updates":
                     # This is a node finishing
                     for node_name, node_state in payload.items():
                         final_state.update(node_state)
+                        if node_name == "generator":
+                            # Status for this node was already sent via the
+                            # start signal above - don't send a second,
+                            # now-redundant one just as the answer finishes.
+                            continue
                         if label := STATUS_LABELS.get(node_name):
                             yield f"event: status\ndata: {json.dumps({'stage': node_name, 'label': label})}\n\n"
                             

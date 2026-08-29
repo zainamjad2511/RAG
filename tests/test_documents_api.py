@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from unittest.mock import MagicMock, patch
 
-from app.api.documents import router, run_ingestion_task
+from app.api.documents import _slugify, _title_from_filename, router, run_ingestion_task
 from app.ingestion.status import UploadStatus
 
 app = FastAPI()
@@ -89,7 +89,7 @@ def test_list_documents(mock_ledger, mock_vector_store):
 
 def test_a_failed_ingestion_rolls_back_all_four_stores(mock_ledger, mock_all_stores):
     with patch("app.api.documents.ingest_document", side_effect=RuntimeError("corrupt PDF")):
-        run_ingestion_task("doc-x", "/tmp/doc-x.pdf", "doc-x.pdf")
+        run_ingestion_task("doc-x", "/tmp/doc-x.pdf", "doc-x.pdf", "Doc X")
 
     for name, store in mock_all_stores.items():
         store.delete_by_doc.assert_called_once_with("doc-x"), f"{name} store was not rolled back"
@@ -97,7 +97,7 @@ def test_a_failed_ingestion_rolls_back_all_four_stores(mock_ledger, mock_all_sto
 
 def test_a_failed_ingestion_still_marks_the_ledger_failed(mock_ledger, mock_all_stores):
     with patch("app.api.documents.ingest_document", side_effect=RuntimeError("corrupt PDF")):
-        run_ingestion_task("doc-x", "/tmp/doc-x.pdf", "doc-x.pdf")
+        run_ingestion_task("doc-x", "/tmp/doc-x.pdf", "doc-x.pdf", "Doc X")
 
     mock_ledger.set_status.assert_called_with("doc-x", "doc-x.pdf", "failed", "corrupt PDF")
 
@@ -107,7 +107,7 @@ def test_a_successful_ingestion_does_not_touch_any_store_directly(mock_ledger, m
     idempotency sweep already lives inside ingest_document() itself, not
     duplicated at this layer."""
     with patch("app.api.documents.ingest_document", return_value=(5, 1, 2)):
-        run_ingestion_task("doc-x", "/tmp/doc-x.pdf", "doc-x.pdf")
+        run_ingestion_task("doc-x", "/tmp/doc-x.pdf", "doc-x.pdf", "Doc X")
 
     for store in mock_all_stores.values():
         store.delete_by_doc.assert_not_called()
@@ -121,10 +121,91 @@ def test_one_store_failing_to_roll_back_does_not_block_the_others_or_the_ledger(
     mock_all_stores["table"].delete_by_doc.side_effect = RuntimeError("db locked")
 
     with patch("app.api.documents.ingest_document", side_effect=RuntimeError("corrupt PDF")):
-        run_ingestion_task("doc-x", "/tmp/doc-x.pdf", "doc-x.pdf")
+        run_ingestion_task("doc-x", "/tmp/doc-x.pdf", "doc-x.pdf", "Doc X")
 
     mock_all_stores["vector"].delete_by_doc.assert_called_once_with("doc-x")
     mock_all_stores["keyword"].delete_by_doc.assert_called_once_with("doc-x")
     mock_all_stores["figure"].delete_by_doc.assert_called_once_with("doc-x")
     mock_ledger.set_status.assert_called_with("doc-x", "doc-x.pdf", "failed", "corrupt PDF")
 
+
+
+# --- slug/title derivation --------------------------------------------------
+#
+# Real gap found in review: doc_id was a plain uuid4 with no relation to the
+# uploaded filename (unreadable in logs), and the raw filename was passed
+# straight through as the citation-facing title, underscores and all.
+
+def test_slugify_lowercases_and_hyphenates():
+    assert _slugify("Employee Handbook") == "employee-handbook"
+
+
+def test_slugify_collapses_non_alnum_runs():
+    assert _slugify("2024__Benefits...Guide!!") == "2024-benefits-guide"
+
+
+def test_slugify_strips_leading_and_trailing_hyphens():
+    assert _slugify("--weird--name--") == "weird-name"
+
+
+def test_slugify_caps_length():
+    long_name = "a" * 100
+    assert len(_slugify(long_name)) <= 40
+
+
+def test_slugify_of_an_empty_or_symbols_only_string_has_a_fallback():
+    assert _slugify("") == "document"
+    assert _slugify("!!!") == "document"
+
+
+def test_title_from_filename_replaces_separators_and_title_cases():
+    assert _title_from_filename("employee_handbook-2024") == "Employee Handbook 2024"
+
+
+def test_title_from_filename_of_a_single_word():
+    assert _title_from_filename("handbook") == "Handbook"
+
+
+# --- upload storage layout and settings integration ------------------------
+
+def test_upload_stores_the_file_under_its_original_name(mock_ledger):
+    with patch("app.api.documents.run_ingestion_task") as mock_task:
+        client.post("/documents", files={"file": ("Employee_Handbook.pdf", b"content", "application/pdf")})
+
+    # background_tasks.add_task(run_ingestion_task, doc_id, str(file_path), filename, title)
+    call_args = mock_task.call_args
+    doc_id, path, filename, title = call_args[0] if call_args.args else call_args.kwargs.values()
+
+    # The on-disk path's basename is the real uploaded filename, not a
+    # doc_id-prefixed internal name - that's what ingest_document derives
+    # source_filename (shown in citations) from.
+    from pathlib import Path
+    assert Path(path).name == "Employee_Handbook.pdf"
+    assert doc_id.startswith("employee-handbook-")
+    assert title == "Employee Handbook"
+
+
+def test_upload_two_files_with_the_same_name_get_distinct_doc_ids(mock_ledger):
+    with patch("app.api.documents.run_ingestion_task") as mock_task:
+        client.post("/documents", files={"file": ("handbook.pdf", b"a", "application/pdf")})
+        client.post("/documents", files={"file": ("handbook.pdf", b"b", "application/pdf")})
+
+    doc_ids = {call.args[0] for call in mock_task.call_args_list}
+    assert len(doc_ids) == 2
+
+
+def test_upload_rejects_a_file_over_the_configured_limit(mock_ledger):
+    with patch("app.api.documents.settings") as mock_settings:
+        mock_settings.max_document_size_mb = 0  # any non-empty body exceeds a 0MB limit
+        response = client.post("/documents", files={"file": ("test.pdf", b"some bytes", "application/pdf")})
+
+    assert response.status_code == 413
+    assert "0MB" in response.json()["detail"]
+
+
+def test_upload_within_the_configured_limit_succeeds(mock_ledger):
+    with patch("app.api.documents.settings") as mock_settings, patch("app.api.documents.run_ingestion_task"):
+        mock_settings.max_document_size_mb = 200
+        response = client.post("/documents", files={"file": ("test.pdf", b"small file", "application/pdf")})
+
+    assert response.status_code == 200

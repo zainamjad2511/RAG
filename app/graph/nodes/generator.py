@@ -84,11 +84,20 @@ def _resolve_citations(response: str, sources: list[dict]) -> list[dict]:
 async def generator_node(state: GraphState) -> dict:
     llm = get_llm_provider()
 
+    # Pushed before either branch starts, not after. LangGraph's "updates"
+    # stream only reports a node as finished once it returns - if the
+    # generator's own status label waited for that, it would arrive *after*
+    # every answer token had already streamed and rendered (confirmed live:
+    # "Writing the answer..." was flashing on screen just before the answer
+    # was already fully visible). A dict is the signal chat.py distinguishes
+    # from a plain-string token delta on the same writer.
+    writer = get_stream_writer()
+    writer({"type": "start"})
+
     if state["retrieved_docs"]:
         system = RAG_SYSTEM_PROMPT
         prompt, sources = _build_prompt(state)
-        
-        writer = get_stream_writer()
+
         chunks = []
         async for chunk in llm.stream(prompt, system=system):
             if chunk:

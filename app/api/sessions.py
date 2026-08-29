@@ -23,7 +23,10 @@ async def get_sessions():
 @router.get("/sessions/{session_id}", response_model=list[MessageOut])
 async def get_session(session_id: str):
     log_store = get_log_store()
-    history = log_store.get_history(session_id, limit=50)
+    # A much higher cap than the 10-message recency window /chat uses
+    # internally for the query rewriter - this is "show me the whole
+    # conversation in the UI", a different job with a different limit.
+    history = log_store.get_history(session_id, limit=200)
     return [{"role": m["role"], "content": m["content"]} for m in history]
 
 @router.delete("/sessions/{session_id}")

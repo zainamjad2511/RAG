@@ -40,6 +40,17 @@ def test_get_session(mock_log_store):
     assert len(data) == 2
     assert data[0] == {"role": "user", "content": "Hi"}
 
+
+def test_get_session_uses_a_high_limit_not_the_query_rewriters_recency_window(mock_log_store):
+    """Reopening a conversation in the UI is a different job from /chat's
+    internal 10-message recency window - a long conversation must not
+    silently truncate when reopened from the sidebar."""
+    mock_log_store.get_history.return_value = []
+
+    client.get("/sessions/1")
+
+    mock_log_store.get_history.assert_called_once_with("1", limit=200)
+
 def test_delete_session(mock_log_store):
     response = client.delete("/sessions/1")
     assert response.status_code == 200

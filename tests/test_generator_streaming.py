@@ -37,14 +37,19 @@ async def test_generator_rag_streaming(mock_get_stream_writer):
         }
         
         result = await generator_node(state)
-        
-        # Verify tokens reached the writer in order
+
+        # A {"type": "start"} signal must be the *first* thing on the
+        # writer, before any token - it's what lets chat.py show the
+        # "Writing the answer..." status before the answer starts
+        # appearing, instead of after it (LangGraph's "updates" event for
+        # this node only fires once it's already finished).
         writer = mock_get_stream_writer.return_value
-        assert writer.call_count == 5
-        
+        assert writer.call_count == 6
+
         calls = [call.args[0] for call in writer.call_args_list]
-        assert calls == ["Employees ", "accrue ", "192 ", "hours ", "[1]."]
-        
+        assert calls[0] == {"type": "start"}
+        assert calls[1:] == ["Employees ", "accrue ", "192 ", "hours ", "[1]."]
+
         # Verify citations resolved correctly
         assert result["final_response"] == "Employees accrue 192 hours [1]."
         assert len(result["citations"]) == 1
@@ -66,11 +71,14 @@ async def test_generator_conversational_branch_no_streaming(mock_get_stream_writ
         }
         
         result = await generator_node(state)
-        
-        # stream writer should not have been called
+
+        # No token deltas (complete() doesn't stream), but the start signal
+        # still fires here too - the "Writing the answer..." status must
+        # show up for a conversational reply as well, not just RAG answers.
         writer = mock_get_stream_writer.return_value
-        assert writer.call_count == 0
-        
+        assert writer.call_count == 1
+        assert writer.call_args_list[0].args[0] == {"type": "start"}
+
         # Verify complete was called and result is correct
         mock_llm.complete.assert_called_once()
         assert result["final_response"] == "I am an AI assistant."

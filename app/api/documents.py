@@ -1,20 +1,37 @@
 import asyncio
 import logging
+import re
 import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, UploadFile
 from pydantic import BaseModel
 
-from app.config import get_figure_store, get_keyword_store, get_table_store, get_vector_store
+from app.config import get_figure_store, get_keyword_store, get_table_store, get_vector_store, settings
 from app.graph.corpus import reset_cache
 from app.ingestion.pipeline import ingest_document
 from app.ingestion.status import get_status_ledger
 
 router = APIRouter()
 
-MAX_FILE_SIZE = 50 * 1024 * 1024  # 50MB
 RAW_DOCS_DIR = Path("data/raw_docs")
+
+_SLUG_MAX_CHARS = 40
+
+
+def _slugify(text: str) -> str:
+    """A short, readable stand-in for a raw uuid4 in logs/paths - not meant
+    to be unique on its own, which is why upload_document() always appends
+    a uuid4 suffix to it."""
+    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return slug[:_SLUG_MAX_CHARS].strip("-") or "document"
+
+
+def _title_from_filename(stem: str) -> str:
+    """"employee_handbook-2024" -> "Employee Handbook 2024" - there's no
+    metadata step in an upload flow, so the filename is all there is."""
+    words = re.sub(r"[_-]+", " ", stem).split()
+    return " ".join(w.capitalize() for w in words) or stem
 
 
 class DocumentResponse(BaseModel):
@@ -24,13 +41,13 @@ class DocumentResponse(BaseModel):
     error: str | None = None
 
 
-def run_ingestion_task(doc_id: str, path: str, filename: str):
+def run_ingestion_task(doc_id: str, path: str, filename: str, title: str):
     ledger = get_status_ledger()
     try:
         # In FastAPI, BackgroundTasks run in a separate thread. Since ingest_document is async,
         # we need to run it in a new event loop.
-        asyncio.run(ingest_document(doc_id, path, filename))
-        
+        asyncio.run(ingest_document(doc_id, path, title))
+
         ledger.set_status(doc_id, filename, "ready")
         reset_cache()
     except Exception as e:
@@ -57,24 +74,38 @@ async def upload_document(file: UploadFile, background_tasks: BackgroundTasks):
     if not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
 
-    doc_id = str(uuid.uuid4())
     filename = file.filename
-    RAW_DOCS_DIR.mkdir(parents=True, exist_ok=True)
-    file_path = RAW_DOCS_DIR / f"{doc_id}_{filename}"
+    stem = Path(filename).stem
+    # Slug for readability in logs/paths, uuid4 suffix for actual uniqueness -
+    # two documents both named "handbook.pdf" must still get distinct ids.
+    doc_id = f"{_slugify(stem)}-{uuid.uuid4().hex[:8]}"
+    title = _title_from_filename(stem)
 
+    # One directory per doc_id (itself already unique) holding the file under
+    # its real name - so ingest_document's source_filename (derived from the
+    # path's basename) is the name a user would actually recognize in a
+    # citation, not a doc_id-prefixed internal storage name.
+    doc_dir = RAW_DOCS_DIR / doc_id
+    doc_dir.mkdir(parents=True, exist_ok=True)
+    file_path = doc_dir / filename
+
+    max_size_bytes = settings.max_document_size_mb * 1024 * 1024
     size = 0
     with open(file_path, "wb") as f:
         while chunk := await file.read(1024 * 1024):
             size += len(chunk)
-            if size > MAX_FILE_SIZE:
+            if size > max_size_bytes:
                 file_path.unlink(missing_ok=True)
-                raise HTTPException(status_code=413, detail="File too large. Maximum size is 50MB.")
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"File too large. Maximum size is {settings.max_document_size_mb}MB.",
+                )
             f.write(chunk)
 
     ledger = get_status_ledger()
     ledger.set_status(doc_id, filename, "processing")
-    
-    background_tasks.add_task(run_ingestion_task, doc_id, str(file_path), filename)
+
+    background_tasks.add_task(run_ingestion_task, doc_id, str(file_path), filename, title)
     return DocumentResponse(doc_id=doc_id, filename=filename, status="processing")
 
 
