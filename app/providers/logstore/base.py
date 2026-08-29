@@ -39,3 +39,13 @@ class LogStore(ABC):
     @abstractmethod
     def log_request(self, log: RequestLog) -> None:
         raise NotImplementedError
+
+    @abstractmethod
+    def list_sessions(self) -> list[dict]:
+        """Return a list of dicts with keys: session_id, last_message_at, message_count, ordered by recency."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def delete_session(self, session_id: str) -> None:
+        """Delete all messages and request logs for a session."""
+        raise NotImplementedError

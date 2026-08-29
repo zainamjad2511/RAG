@@ -83,3 +83,22 @@ class SQLiteLogStore(LogStore):
             ),
         )
         self._conn.commit()
+
+    def list_sessions(self) -> list[dict]:
+        rows = self._conn.execute(
+            """
+            SELECT session_id, max(created_at) as last_message_at, count(*) as message_count
+            FROM messages
+            GROUP BY session_id
+            ORDER BY last_message_at DESC
+            """
+        ).fetchall()
+        return [
+            {"session_id": row[0], "last_message_at": row[1], "message_count": row[2]}
+            for row in rows
+        ]
+
+    def delete_session(self, session_id: str) -> None:
+        self._conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
+        self._conn.execute("DELETE FROM request_logs WHERE session_id = ?", (session_id,))
+        self._conn.commit()
