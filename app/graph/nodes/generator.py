@@ -1,5 +1,7 @@
 import re
 
+from langgraph.config import get_stream_writer
+
 from app.config import get_llm_provider
 from app.graph.context import build_context
 from app.graph.state import GraphState
@@ -80,14 +82,23 @@ def _resolve_citations(response: str, sources: list[dict]) -> list[dict]:
 
 
 async def generator_node(state: GraphState) -> dict:
+    llm = get_llm_provider()
+
     if state["retrieved_docs"]:
         system = RAG_SYSTEM_PROMPT
         prompt, sources = _build_prompt(state)
+        
+        writer = get_stream_writer()
+        chunks = []
+        async for chunk in llm.stream(prompt, system=system):
+            if chunk:
+                writer(chunk)
+                chunks.append(chunk)
+        response = "".join(chunks).strip()
     else:
         system = CONVERSATIONAL_SYSTEM_PROMPT
         prompt, sources = _build_prompt(state)
+        response = await llm.complete(prompt, system=system)
+        response = response.strip()
 
-    llm = get_llm_provider()
-    response = await llm.complete(prompt, system=system)
-    response = response.strip()
     return {"final_response": response, "citations": _resolve_citations(response, sources)}
