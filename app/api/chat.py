@@ -1,8 +1,10 @@
+import json
 import logging
 import time
 import uuid
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app.config import get_log_store
@@ -27,20 +29,20 @@ class ChatRequest(BaseModel):
     session_id: str | None = None
 
 
-class Source(BaseModel):
-    source_filename: str | None
-    doc_title: str | None
-    page_no: int | None
+STATUS_LABELS = {
+    "query_rewriter": "Reading your question...",
+    "orchestrator": "Deciding if a search is needed...",
+    "retrieve": "Searching documents...",
+    "rerank": "Ranking results...",
+    "evaluator": "Checking if that's enough...",
+    "increment_retry": "Not enough - trying a different search...",
+    "generator": "Writing the answer...",
+    "fallback": "Not enough information to answer confidently...",
+}
 
 
-class ChatResponse(BaseModel):
-    answer: str
-    sources: list[Source]
-    session_id: str
-
-
-@router.post("/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest) -> ChatResponse:
+@router.post("/chat")
+async def chat(request: ChatRequest, fastapi_request: Request):
     session_id = request.session_id or str(uuid.uuid4())
     log_store = get_log_store()
     graph = get_compiled_graph()
@@ -60,60 +62,79 @@ async def chat(request: ChatRequest) -> ChatResponse:
         "citations": [],
     }
 
-    t_start = time.perf_counter()
-    result = await graph.ainvoke(state)
-    total_ms = (time.perf_counter() - t_start) * 1000
+    async def generate():
+        t_start = time.perf_counter()
+        final_state = state.copy()
+        
+        try:
+            async for event_type, payload in graph.astream(state, stream_mode=["custom", "updates"]):
+                if await fastapi_request.is_disconnected():
+                    logger.info("Client disconnected, stopping stream")
+                    break
 
-    answer = result["final_response"]
-    log_store.add_message(session_id, "user", request.query)
-    log_store.add_message(session_id, "assistant", answer)
+                if event_type == "custom":
+                    # This is a delta from generator_node (get_stream_writer)
+                    yield f"event: delta\ndata: {json.dumps({'text': payload})}\n\n"
+                elif event_type == "updates":
+                    # This is a node finishing
+                    for node_name, node_state in payload.items():
+                        final_state.update(node_state)
+                        if label := STATUS_LABELS.get(node_name):
+                            yield f"event: status\ndata: {json.dumps({'stage': node_name, 'label': label})}\n\n"
+                            
+            # Final logging after stream completes successfully (and wasn't disconnected)
+            if not await fastapi_request.is_disconnected():
+                total_ms = (time.perf_counter() - t_start) * 1000
+                answer = final_state.get("final_response", "")
+                
+                log_store.add_message(session_id, "user", request.query)
+                log_store.add_message(session_id, "assistant", answer)
 
-    log_store.log_request(
-        RequestLog(
-            session_id=session_id,
-            query=request.query,
-            rewritten_query=result["rewritten_query"],
-            used_rag=bool(result["needs_rag"]),
-            retry_count=result["retry_count"],
-            chunks_retrieved=len(result["retrieved_docs"]),
-            # Per-node timing (retrieval vs generation split across 4 LLM
-            # calls now) isn't instrumented yet - total_ms is accurate,
-            # the split is deferred to the later observability/logs pass.
-            retrieval_ms=0.0,
-            generation_ms=total_ms,
-            total_ms=total_ms,
-            prompt_tokens=approx_tokens(request.query),
-            completion_tokens=approx_tokens(answer),
-            hit_fallback=answer == FALLBACK_MESSAGE,
-        )
-    )
+                log_store.log_request(
+                    RequestLog(
+                        session_id=session_id,
+                        query=request.query,
+                        rewritten_query=final_state.get("rewritten_query"),
+                        used_rag=bool(final_state.get("needs_rag")),
+                        retry_count=final_state.get("retry_count", 0),
+                        chunks_retrieved=len(final_state.get("retrieved_docs", [])),
+                        retrieval_ms=0.0,
+                        generation_ms=total_ms,
+                        total_ms=total_ms,
+                        prompt_tokens=approx_tokens(request.query),
+                        completion_tokens=approx_tokens(answer),
+                        hit_fallback=answer == FALLBACK_MESSAGE,
+                    )
+                )
 
-    logger.info(
-        "chat request: session=%s total=%.0fms used_rag=%s retry_count=%d chunks=%d hit_fallback=%s",
-        session_id,
-        total_ms,
-        result["needs_rag"],
-        result["retry_count"],
-        len(result["retrieved_docs"]),
-        answer == FALLBACK_MESSAGE,
-        extra={
-            "event": "chat_request",
-            "session_id": session_id,
-            "query": request.query,
-            "total_ms": round(total_ms, 1),
-            "used_rag": bool(result["needs_rag"]),
-            "retry_count": result["retry_count"],
-            "chunks_retrieved": len(result["retrieved_docs"]),
-            "hit_fallback": answer == FALLBACK_MESSAGE,
-        },
-    )
+                logger.info(
+                    "chat request: session=%s total=%.0fms used_rag=%s retry_count=%d chunks=%d hit_fallback=%s",
+                    session_id,
+                    total_ms,
+                    final_state.get("needs_rag"),
+                    final_state.get("retry_count", 0),
+                    len(final_state.get("retrieved_docs", [])),
+                    answer == FALLBACK_MESSAGE,
+                )
 
-    sources = [
-        Source(
-            source_filename=c["source_filename"],
-            doc_title=c["doc_title"],
-            page_no=c["page_no"],
-        )
-        for c in result["citations"]
-    ]
-    return ChatResponse(answer=answer, sources=sources, session_id=session_id)
+                citations = [
+                    {
+                        "source_filename": c.get("source_filename"),
+                        "doc_title": c.get("doc_title"),
+                        "page_no": c.get("page_no"),
+                    }
+                    for c in final_state.get("citations", [])
+                ]
+                done_payload = {
+                    "answer": answer,
+                    "citations": citations,
+                    "session_id": session_id,
+                    "needs_rag": bool(final_state.get("needs_rag"))
+                }
+                yield f"event: done\ndata: {json.dumps(done_payload)}\n\n"
+
+        except Exception as e:
+            logger.exception("Error during graph stream")
+            yield f"event: error\ndata: {json.dumps({'message': str(e)})}\n\n"
+
+    return StreamingResponse(generate(), media_type="text/event-stream")
