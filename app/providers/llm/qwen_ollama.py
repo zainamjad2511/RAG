@@ -1,3 +1,6 @@
+import json
+from typing import AsyncIterator
+
 import httpx
 
 from app.providers.llm.base import LLMProvider
@@ -23,3 +26,24 @@ class QwenOllamaProvider(LLMProvider):
             )
             response.raise_for_status()
             return response.json()["message"]["content"]
+
+    async def stream(self, prompt: str, *, system: str | None = None) -> AsyncIterator[str]:
+        messages = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": prompt})
+
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            async with client.stream(
+                "POST",
+                f"{self._base_url}/api/chat",
+                json={"model": self._model, "messages": messages, "stream": True},
+            ) as response:
+                response.raise_for_status()
+                async for line in response.aiter_lines():
+                    if not line.strip():
+                        continue
+                    data = json.loads(line)
+                    content = data.get("message", {}).get("content")
+                    if content:
+                        yield content

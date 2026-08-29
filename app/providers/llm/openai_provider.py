@@ -1,3 +1,5 @@
+from typing import AsyncIterator
+
 from openai import AsyncOpenAI
 
 from app.providers.llm.base import LLMProvider
@@ -23,3 +25,18 @@ class OpenAIProvider(LLMProvider):
             messages=messages,
         )
         return response.choices[0].message.content
+
+    async def stream(self, prompt: str, *, system: str | None = None) -> AsyncIterator[str]:
+        messages = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": prompt})
+
+        response = await self._client.chat.completions.create(
+            model=self._model,
+            messages=messages,
+            stream=True,
+        )
+        async for chunk in response:
+            if chunk.choices and chunk.choices[0].delta.content:
+                yield chunk.choices[0].delta.content
