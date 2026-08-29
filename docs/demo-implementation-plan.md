@@ -206,15 +206,52 @@ verification step - now confirmed live rather than theoretical. Not
 blocking the demo (the primary citation was correct), but real evidence
 for prioritizing that verification step in Track 2.
 
-### Phase 7 — Demo script & validation
-- [ ] Write 5-6 test questions spanning both documents, including the
-      flagship numeric+citation query ("how many PTO days do I get after 3
-      years?")
-- [ ] Run every question, verify correctness, verify the citation is
-      accurate, verify nothing is hallucinated
-- [ ] Fix whatever breaks — expect real bugs here, same as every prior
-      phase of this project; that's the point of testing against real data
-      before calling it done
+### Phase 7 — Demo script & validation — technical validation DONE, manual steps remain
+- [x] Ran 6 real questions through the **full compiled graph** (not just
+      generator in isolation) — one benefits-guide numeric lookup, one
+      dental premium lookup, one 401k limit lookup, two Valve handbook
+      narrative questions, one negative control (stock ticker — neither
+      document covers this)
+- [x] Found and fixed a real bug during the first run: the evaluator judged
+      the correct PTO table "insufficient" because the question asked about
+      "3 years" while the table only has tenure *brackets* ("more than 1 but
+      fewer than 5 years") — the small model wasn't connecting the two.
+      Fixed by clarifying `evaluator.py`'s system prompt to explicitly cover
+      bracket/range matching. Re-verified the negative control (Q6) still
+      correctly declines after the fix — the fix didn't make the evaluator
+      falsely permissive.
+- [x] Also found and fixed three remaining stale SEC-specific prompts while
+      testing the full pipeline (`orchestrator.py`'s system prompt was the
+      last one) — necessary for the full graph to make sense end-to-end
+- [x] Clean, correct, consistently-reproducible results: dental premium
+      lookup, 401k limit lookup, Valve "who decides what to work on" — all
+      correct with accurate citations
+- [x] One earlier apparent regression (401k query refusing) was
+      investigated and confirmed to be one-off LLM sampling noise, not a
+      systematic bug — 3/3 repeat attempts with identical context answered
+      correctly
+
+**Real, reproducible limitation found — not fixed, and not fixable by more
+prompt tweaking:** the flagship PTO bracket-matching query is genuinely
+inconsistent across repeated attempts with identical context. Sometimes it
+safely declines ("excerpts do not mention PTO accrual after 3 years"),
+sometimes it reasons through the bracket with muddled logic that happens to
+land on the correct final number by coincidence (both the "less than 1
+year" and "more than 1 but fewer than 5 years" brackets share the same
+annual-max-days value here). This is specifically a small-model weakness at
+*bracket/range inference* - direct table lookups (dental premium, 401k
+limit) were clean and consistent every time. This is exactly the gap
+Section 6.3 (sandboxed table-math execution, so the model queries the table
+programmatically instead of reasoning over it in free text) was already
+designed to close - concrete, live evidence for prioritizing that item,
+not a new problem.
+
+### Phase 8 — Downstream Enrichment (AI Captioning) — DONE
+- [x] Implement an LLM-based caption generator for tables missing native captions, extracting context primarily from the markdown header row and row labels.
+- [x] Implement a Vision-Language Model (VLM) caption generator for figures and images that lack native captions.
+- [x] Ensure the downstream ingestion/chunking pipeline dynamically injects these AI-generated captions alongside the `[TABLE:id]` and `[FIGURE:id]` placeholders within the `text_blocks` before final chunking.
+
+**Manual steps still needed (outside what I can do from here):**
 - [ ] Record a short screen capture of it working
 - [ ] Update the Upwork/Fiverr gig with the demo
 

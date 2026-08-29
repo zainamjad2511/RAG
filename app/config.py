@@ -3,7 +3,7 @@ from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.providers.documentparser.base import DocumentParser, UnsupportedFormatError
+from app.providers.documentparser.base import DocumentParser, ParsedDocument, UnsupportedFormatError
 from app.providers.embeddings.base import EmbeddingProvider
 from app.providers.figurestore.base import FigureStore
 from app.providers.keyword.base import KeywordStore
@@ -170,3 +170,14 @@ def get_vision_provider() -> VisionProvider:
     if not settings.gemini_api_key:
         raise ValueError("GEMINI_API_KEY must be set to use figure captioning")
     return GeminiProvider(api_key=settings.gemini_api_key, model=settings.gemini_model)
+
+
+def get_chunker(parsed_document: ParsedDocument):
+    """Seam 5 factory. Dynamically selects the chunking strategy based on whether
+    the document has reliable heading structure."""
+    from app.ingestion.chunker import FallbackChunker, HeadingAwareChunker
+    from app.ingestion.chunker_base import Chunker
+    
+    if any(block.is_heading for block in parsed_document.text_blocks):
+        return HeadingAwareChunker()
+    return FallbackChunker()

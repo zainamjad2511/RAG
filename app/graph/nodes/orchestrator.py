@@ -3,8 +3,8 @@ from app.graph.state import GraphState
 
 SYSTEM_PROMPT = (
     "You decide whether answering a question requires looking up specific "
-    "facts from SEC filings (financial figures, risk factors, business "
-    "details, legal proceedings, etc.) versus a general/conversational "
+    "facts from the uploaded documents (policies, benefits, procedures, "
+    "specific figures or numbers, etc.) versus a general/conversational "
     "message that needs no document lookup (greetings, thanks, meta "
     "questions about the assistant itself, etc.). "
     "Respond with exactly one word: YES if retrieval is needed, NO if not. "

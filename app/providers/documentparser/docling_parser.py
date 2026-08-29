@@ -94,58 +94,13 @@ class DoclingPdfParser(DocumentParser):
 
         for item, _level in items:
             if isinstance(item, TableItem):
-                markdown = table_to_markdown(item)
-                if not markdown:
-                    continue
-                page_no, bbox = _provenance(item)
-                table_id = f"{doc_id}-table-{len(tables)}"
-                tables.append(
-                    ParsedTable(
-                        id=table_id,
-                        markdown=markdown,
-                        row_labels=extract_row_labels(item),
-                        page_no=page_no,
-                        bbox=bbox,
-                    )
-                )
-                text_blocks.append(TextBlock(text=f"[TABLE:{table_id}]", page_no=page_no))
-
+                self._process_table_item(item, doc_id, tables, text_blocks)
             elif isinstance(item, PictureItem):
-                if item.image is None:
-                    continue
-                page_no, bbox = _provenance(item)
-                buf = io.BytesIO()
-                item.image.pil_image.save(buf, format="PNG")
-                figure_id = f"{doc_id}-figure-{len(figures)}"
-                figures.append(
-                    ParsedFigure(
-                        id=figure_id,
-                        image=buf.getvalue(),
-                        mime_type="image/png",
-                        transcript=None,
-                        page_no=page_no,
-                        bbox=bbox,
-                    )
-                )
-                text_blocks.append(TextBlock(text=f"[FIGURE:{figure_id}]", page_no=page_no))
-
+                self._process_picture_item(item, doc_id, figures, text_blocks)
             elif isinstance(item, SectionHeaderItem):
-                # Checked before TextItem: SectionHeaderItem is a subclass
-                # of TextItem, so this branch must come first or headings
-                # silently fall through as plain text (confirmed live -
-                # that's exactly what happened before this check existed).
-                text = item.text.strip()
-                if not text:
-                    continue
-                page_no, _bbox = _provenance(item)
-                text_blocks.append(TextBlock(text=text, page_no=page_no, is_heading=True))
-
+                self._process_section_header_item(item, text_blocks)
             elif isinstance(item, TextItem):
-                text = item.text.strip()
-                if not text:
-                    continue
-                page_no, _bbox = _provenance(item)
-                text_blocks.append(TextBlock(text=text, page_no=page_no))
+                self._process_text_item(item, text_blocks)
 
         full_text = "\n".join(b.text for b in text_blocks)
         if not full_text.strip() and not tables and not figures:
@@ -155,3 +110,64 @@ class DoclingPdfParser(DocumentParser):
             )
 
         return ParsedDocument(text=full_text, text_blocks=text_blocks, tables=tables, figures=figures)
+
+    def _process_table_item(self, item: TableItem, doc_id: str, tables: list[ParsedTable], text_blocks: list[TextBlock]) -> None:
+        markdown = table_to_markdown(item)
+        if not markdown:
+            return
+        page_no, bbox = _provenance(item)
+        table_id = f"{doc_id}-table-{len(tables)}"
+        captions = getattr(item, "captions", [])
+        caption_text = " ".join([c.text.strip() for c in captions if hasattr(c, "text") and c.text]) or None
+
+        tables.append(
+            ParsedTable(
+                id=table_id,
+                markdown=markdown,
+                row_labels=extract_row_labels(item),
+                caption=caption_text,
+                page_no=page_no,
+                bbox=bbox,
+            )
+        )
+        text_blocks.append(TextBlock(text=f"[TABLE:{table_id}]", page_no=page_no))
+
+    def _process_picture_item(self, item: PictureItem, doc_id: str, figures: list[ParsedFigure], text_blocks: list[TextBlock]) -> None:
+        if item.image is None:
+            return
+        page_no, bbox = _provenance(item)
+        buf = io.BytesIO()
+        item.image.pil_image.save(buf, format="PNG")
+        figure_id = f"{doc_id}-figure-{len(figures)}"
+        captions = getattr(item, "captions", [])
+        caption_text = " ".join([c.text.strip() for c in captions if hasattr(c, "text") and c.text]) or None
+
+        figures.append(
+            ParsedFigure(
+                id=figure_id,
+                image=buf.getvalue(),
+                mime_type="image/png",
+                transcript=None,
+                caption=caption_text,
+                page_no=page_no,
+                bbox=bbox,
+            )
+        )
+        text_blocks.append(TextBlock(text=f"[FIGURE:{figure_id}]", page_no=page_no))
+
+    def _process_section_header_item(self, item: SectionHeaderItem, text_blocks: list[TextBlock]) -> None:
+        # Checked before TextItem: SectionHeaderItem is a subclass
+        # of TextItem, so this branch must come first or headings
+        # silently fall through as plain text.
+        text = item.text.strip()
+        if not text:
+            return
+        page_no, _bbox = _provenance(item)
+        text_blocks.append(TextBlock(text=text, page_no=page_no, is_heading=True))
+
+    def _process_text_item(self, item: TextItem, text_blocks: list[TextBlock]) -> None:
+        text = item.text.strip()
+        if not text:
+            return
+        page_no, _bbox = _provenance(item)
+        text_blocks.append(TextBlock(text=text, page_no=page_no))

@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 from app.config import (
+    get_chunker,
     get_document_parser,
     get_embedding_provider,
     get_figure_store,
@@ -24,7 +25,6 @@ from app.config import (
     get_vector_store,
     get_vision_provider,
 )
-from app.ingestion.chunker import chunk_document
 from app.ingestion.figure_caption import generate_figure_caption
 from app.ingestion.reference_linker import find_referenced_ids
 from app.ingestion.table_summary import generate_table_summary
@@ -56,7 +56,10 @@ async def ingest_document(doc_info: dict) -> tuple[int, int, int]:
     # --- Tables: summarize (LLM), persist raw + page_no, build embed text ---
     t0 = time.time()
     for table in parsed.tables:
-        summary = await generate_table_summary(table.markdown)
+        if table.caption:
+            summary = table.caption
+        else:
+            summary = await generate_table_summary(table.markdown)
         table_store.save(
             TableRecord(
                 id=table.id,
@@ -73,11 +76,14 @@ async def ingest_document(doc_info: dict) -> tuple[int, int, int]:
     # --- Figures: caption (vision LLM), persist raw + page_no, build embed text ---
     t0 = time.time()
     for figure in parsed.figures:
-        try:
-            caption = await generate_figure_caption(figure.image, figure.mime_type, has_transcript=False)
-        except Exception as e:
-            print(f"  {figure.id}: CAPTION FAILED - {e!r}, using placeholder")
-            caption = "Figure caption unavailable (captioning failed at ingestion time)."
+        if figure.caption:
+            caption = figure.caption
+        else:
+            try:
+                caption = await generate_figure_caption(figure.image, figure.mime_type, has_transcript=False)
+            except Exception as e:
+                print(f"  {figure.id}: CAPTION FAILED - {e!r}, using placeholder")
+                caption = "Figure caption unavailable (captioning failed at ingestion time)."
         figure_store.save(
             FigureRecord(
                 id=figure.id,
@@ -93,8 +99,9 @@ async def ingest_document(doc_info: dict) -> tuple[int, int, int]:
         await asyncio.sleep(1.0)  # stay well under Gemini free-tier RPM
     print(f"  figure captions: {time.time() - t0:.1f}s")
 
-    # --- Chunk (heading-aware - both demo PDFs have real heading structure) ---
-    raw_chunks = chunk_document(parsed.text_blocks, embed_text_by_id)
+    # --- Chunk (dynamic strategy based on heading structure) ---
+    chunker = get_chunker(parsed)
+    raw_chunks = chunker.chunk(parsed, embed_text_by_id)
 
     known_table_ids = {t.id for t in parsed.tables}
     known_figure_ids = {f.id for f in parsed.figures}

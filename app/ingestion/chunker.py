@@ -1,6 +1,8 @@
 import re
 
 from app.config import settings
+from app.ingestion.chunker_base import Chunker
+from app.providers.documentparser.base import ParsedDocument
 
 # Matches the placeholder docling_parser.py inserts into narrative text at
 # the exact position a table or figure occurred. Both asset types get the
@@ -49,12 +51,7 @@ def chunk_text(text: str, chunk_size: int | None = None, chunk_overlap: int | No
     return chunks
 
 
-def chunk_text_with_assets(
-    text: str,
-    asset_texts: dict[str, str],
-    chunk_size: int | None = None,
-    chunk_overlap: int | None = None,
-) -> list[dict]:
+class FallbackChunker(Chunker):
     """Chunk narrative text that contains [TABLE:<id>]/[FIGURE:<id>]
     placeholders, splicing each asset's embed text (from `asset_texts`) in
     place of its placeholder.
@@ -79,69 +76,73 @@ def chunk_text_with_assets(
 
     Returns a list of {"text": str, "table_ids": list[str], "figure_ids": list[str]}.
     """
-    chunk_size = chunk_size or settings.chunk_size
-    chunk_overlap = chunk_overlap or settings.chunk_overlap
-    if chunk_overlap >= chunk_size:
-        raise ValueError("chunk_overlap must be smaller than chunk_size")
+    
+    def chunk(
+        self,
+        parsed_document: ParsedDocument,
+        asset_texts: dict[str, str],
+        chunk_size: int | None = None,
+        chunk_overlap: int | None = None,
+    ) -> list[dict]:
+        text = parsed_document.text
+        chunk_size = chunk_size or settings.chunk_size
+        chunk_overlap = chunk_overlap or settings.chunk_overlap
+        if chunk_overlap >= chunk_size:
+            raise ValueError("chunk_overlap must be smaller than chunk_size")
 
-    # Two capture groups (kind, id) means re.split interleaves both:
-    # [text, kind, id, text, kind, id, ..., text].
-    parts = ASSET_PLACEHOLDER_RE.split(text)
+        # Two capture groups (kind, id) means re.split interleaves both:
+        # [text, kind, id, text, kind, id, ..., text].
+        parts = ASSET_PLACEHOLDER_RE.split(text)
 
-    chunks: list[dict] = []
-    current_words: list[str] = []
-    current_table_ids: list[str] = []
-    current_figure_ids: list[str] = []
+        chunks: list[dict] = []
+        current_words: list[str] = []
+        current_table_ids: list[str] = []
+        current_figure_ids: list[str] = []
 
-    def flush(carry_overlap: bool) -> None:
-        nonlocal current_words, current_table_ids, current_figure_ids
+        def flush(carry_overlap: bool) -> None:
+            nonlocal current_words, current_table_ids, current_figure_ids
+            if current_words:
+                chunks.append(
+                    {
+                        "text": " ".join(current_words),
+                        "table_ids": list(current_table_ids),
+                        "figure_ids": list(current_figure_ids),
+                    }
+                )
+            current_words = current_words[-chunk_overlap:] if carry_overlap else []
+            current_table_ids = []
+            current_figure_ids = []
+
+        i = 0
+        while i < len(parts):
+            for word in parts[i].split():  # narrative segment
+                if len(current_words) >= chunk_size:
+                    flush(carry_overlap=True)
+                current_words.append(word)
+            if i + 2 >= len(parts):
+                break
+            kind, asset_id = parts[i + 1], parts[i + 2]
+            asset_words = asset_texts[asset_id].split()
+            if current_table_ids or current_figure_ids or len(current_words) + len(asset_words) > chunk_size:
+                flush(carry_overlap=False)
+            if len(current_words) > ASSET_CONTEXT_WORDS:
+                current_words = current_words[-ASSET_CONTEXT_WORDS:]
+            current_words.extend(asset_words)
+            (current_table_ids if kind == "TABLE" else current_figure_ids).append(asset_id)
+            i += 3
+
         if current_words:
             chunks.append(
-                {
-                    "text": " ".join(current_words),
-                    "table_ids": list(current_table_ids),
-                    "figure_ids": list(current_figure_ids),
-                }
+                {"text": " ".join(current_words), "table_ids": list(current_table_ids), "figure_ids": list(current_figure_ids)}
             )
-        current_words = current_words[-chunk_overlap:] if carry_overlap else []
-        current_table_ids = []
-        current_figure_ids = []
 
-    i = 0
-    while i < len(parts):
-        for word in parts[i].split():  # narrative segment
-            if len(current_words) >= chunk_size:
-                flush(carry_overlap=True)
-            current_words.append(word)
-        if i + 2 >= len(parts):
-            break
-        kind, asset_id = parts[i + 1], parts[i + 2]
-        asset_words = asset_texts[asset_id].split()
-        if current_table_ids or current_figure_ids or len(current_words) + len(asset_words) > chunk_size:
-            flush(carry_overlap=False)
-        if len(current_words) > ASSET_CONTEXT_WORDS:
-            current_words = current_words[-ASSET_CONTEXT_WORDS:]
-        current_words.extend(asset_words)
-        (current_table_ids if kind == "TABLE" else current_figure_ids).append(asset_id)
-        i += 3
-
-    if current_words:
-        chunks.append(
-            {"text": " ".join(current_words), "table_ids": list(current_table_ids), "figure_ids": list(current_figure_ids)}
-        )
-
-    return chunks
+        return chunks
 
 
-def chunk_document(
-    text_blocks: list,
-    asset_texts: dict[str, str],
-    chunk_size: int | None = None,
-    chunk_overlap: int | None = None,
-) -> list[dict]:
+class HeadingAwareChunker(Chunker):
     """Heading-aware chunking strategy (Seam 5's default when reliable
     heading structure exists - see docs/multimodal-ingestion-architecture.md).
-    Not a different algorithm from chunk_text_with_assets, an extension of
+    Not a different algorithm from FallbackChunker, an extension of
     it: the same one-asset-per-chunk forced boundary and ASSET_CONTEXT_WORDS
     cap apply here too, plus a forced boundary at every heading transition.
     Operates on ParsedDocument.text_blocks (page/heading-tagged units)
@@ -163,66 +164,75 @@ def chunk_document(
     this function with an empty heading set - that would just produce one
     giant unbroken section.
     """
-    chunk_size = chunk_size or settings.chunk_size
-    chunk_overlap = chunk_overlap or settings.chunk_overlap
-    if chunk_overlap >= chunk_size:
-        raise ValueError("chunk_overlap must be smaller than chunk_size")
+    
+    def chunk(
+        self,
+        parsed_document: ParsedDocument,
+        asset_texts: dict[str, str],
+        chunk_size: int | None = None,
+        chunk_overlap: int | None = None,
+    ) -> list[dict]:
+        text_blocks = parsed_document.text_blocks
+        chunk_size = chunk_size or settings.chunk_size
+        chunk_overlap = chunk_overlap or settings.chunk_overlap
+        if chunk_overlap >= chunk_size:
+            raise ValueError("chunk_overlap must be smaller than chunk_size")
 
-    chunks: list[dict] = []
-    current_words: list[str] = []
-    current_table_ids: list[str] = []
-    current_figure_ids: list[str] = []
-    current_section: str | None = None
-    current_page: int | None = None
+        chunks: list[dict] = []
+        current_words: list[str] = []
+        current_table_ids: list[str] = []
+        current_figure_ids: list[str] = []
+        current_section: str | None = None
+        current_page: int | None = None
 
-    def flush(carry_overlap: bool) -> None:
-        nonlocal current_words, current_table_ids, current_figure_ids, current_page
-        if current_words:
-            chunks.append(
-                {
-                    "text": " ".join(current_words),
-                    "table_ids": list(current_table_ids),
-                    "figure_ids": list(current_figure_ids),
-                    "parent_section_id": current_section,
-                    "page_no": current_page,
-                }
-            )
-        current_words = current_words[-chunk_overlap:] if carry_overlap else []
-        current_table_ids = []
-        current_figure_ids = []
-        # An overlap-carried tail is still (approximately) on the page it
-        # came from, so its page context is preserved, not reset - only a
-        # genuinely fresh start (section/asset boundary) clears it.
-        current_page = current_page if carry_overlap else None
+        def flush(carry_overlap: bool) -> None:
+            nonlocal current_words, current_table_ids, current_figure_ids, current_page
+            if current_words:
+                chunks.append(
+                    {
+                        "text": " ".join(current_words),
+                        "table_ids": list(current_table_ids),
+                        "figure_ids": list(current_figure_ids),
+                        "parent_section_id": current_section,
+                        "page_no": current_page,
+                    }
+                )
+            current_words = current_words[-chunk_overlap:] if carry_overlap else []
+            current_table_ids = []
+            current_figure_ids = []
+            # An overlap-carried tail is still (approximately) on the page it
+            # came from, so its page context is preserved, not reset - only a
+            # genuinely fresh start (section/asset boundary) clears it.
+            current_page = current_page if carry_overlap else None
 
-    for block in text_blocks:
-        if block.is_heading:
-            flush(carry_overlap=False)
-            current_section = block.text
-            current_words = list(block.text.split())
-            current_page = block.page_no
-            continue
-
-        asset_match = ASSET_PLACEHOLDER_RE.fullmatch(block.text)
-        if asset_match:
-            kind, asset_id = asset_match.group(1), asset_match.group(2)
-            asset_words = asset_texts[asset_id].split()
-            if current_table_ids or current_figure_ids or len(current_words) + len(asset_words) > chunk_size:
+        for block in text_blocks:
+            if block.is_heading:
                 flush(carry_overlap=False)
+                current_section = block.text
+                current_words = list(block.text.split())
+                current_page = block.page_no
+                continue
+
+            asset_match = ASSET_PLACEHOLDER_RE.fullmatch(block.text)
+            if asset_match:
+                kind, asset_id = asset_match.group(1), asset_match.group(2)
+                asset_words = asset_texts[asset_id].split()
+                if current_table_ids or current_figure_ids or len(current_words) + len(asset_words) > chunk_size:
+                    flush(carry_overlap=False)
+                if current_page is None:
+                    current_page = block.page_no
+                if len(current_words) > ASSET_CONTEXT_WORDS:
+                    current_words = current_words[-ASSET_CONTEXT_WORDS:]
+                current_words.extend(asset_words)
+                (current_table_ids if kind == "TABLE" else current_figure_ids).append(asset_id)
+                continue
+
             if current_page is None:
                 current_page = block.page_no
-            if len(current_words) > ASSET_CONTEXT_WORDS:
-                current_words = current_words[-ASSET_CONTEXT_WORDS:]
-            current_words.extend(asset_words)
-            (current_table_ids if kind == "TABLE" else current_figure_ids).append(asset_id)
-            continue
+            for word in block.text.split():
+                if len(current_words) >= chunk_size:
+                    flush(carry_overlap=True)
+                current_words.append(word)
 
-        if current_page is None:
-            current_page = block.page_no
-        for word in block.text.split():
-            if len(current_words) >= chunk_size:
-                flush(carry_overlap=True)
-            current_words.append(word)
-
-    flush(carry_overlap=False)
-    return chunks
+        flush(carry_overlap=False)
+        return chunks

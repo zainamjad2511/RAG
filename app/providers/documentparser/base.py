@@ -46,6 +46,7 @@ class ParsedTable:
     id: str
     markdown: str
     row_labels: list[str]
+    caption: str | None = None
     page_no: int | None = None
     bbox: tuple[float, float, float, float] | None = None
 
@@ -56,6 +57,7 @@ class ParsedFigure:
     image: bytes
     mime_type: str
     transcript: str | None
+    caption: str | None = None
     page_no: int | None = None
     bbox: tuple[float, float, float, float] | None = None
 
