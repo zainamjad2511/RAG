@@ -32,8 +32,10 @@ WITH_TRANSCRIPT_PROMPT = (
 )
 
 
-async def generate_figure_caption(image: bytes, mime_type: str, *, has_transcript: bool = False) -> str:
+async def generate_figure_caption(image: bytes, mime_type: str, *, has_transcript: bool = False, context_text: str | None = None) -> str:
     vision = get_vision_provider()
     prompt = WITH_TRANSCRIPT_PROMPT if has_transcript else NO_TRANSCRIPT_PROMPT
+    if context_text:
+        prompt += f"\n\nHere is the surrounding narrative text from the document for context to help you understand the figure's topic:\n\n{context_text}"
     caption = await vision.caption_image(image, mime_type=mime_type, prompt=prompt)
     return caption.strip()

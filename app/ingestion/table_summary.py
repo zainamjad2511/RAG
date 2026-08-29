@@ -9,7 +9,10 @@ SYSTEM_PROMPT = (
 )
 
 
-async def generate_table_summary(markdown: str) -> str:
+async def generate_table_summary(markdown: str, context_text: str | None = None) -> str:
     llm = get_llm_provider()
-    summary = await llm.complete(markdown, system=SYSTEM_PROMPT)
+    system = SYSTEM_PROMPT
+    if context_text:
+        system += f"\n\nHere is the surrounding narrative text from the document for context to help you understand the table's topic:\n\n{context_text}"
+    summary = await llm.complete(markdown, system=system)
     return summary.strip()

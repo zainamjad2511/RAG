@@ -28,6 +28,7 @@ from app.config import (
 from app.ingestion.figure_caption import generate_figure_caption
 from app.ingestion.reference_linker import find_referenced_ids
 from app.ingestion.table_summary import generate_table_summary
+from app.ingestion.context_builder import get_asset_context
 from app.providers.figurestore.base import FigureRecord
 from app.providers.tablestore.base import TableRecord
 from app.providers.vectorstore.base import Chunk
@@ -59,7 +60,8 @@ async def ingest_document(doc_info: dict) -> tuple[int, int, int]:
         if table.caption:
             summary = table.caption
         else:
-            summary = await generate_table_summary(table.markdown)
+            context = get_asset_context(parsed.text_blocks, table.id)
+            summary = await generate_table_summary(table.markdown, context_text=context)
         table_store.save(
             TableRecord(
                 id=table.id,
@@ -80,7 +82,8 @@ async def ingest_document(doc_info: dict) -> tuple[int, int, int]:
             caption = figure.caption
         else:
             try:
-                caption = await generate_figure_caption(figure.image, figure.mime_type, has_transcript=False)
+                context = get_asset_context(parsed.text_blocks, figure.id)
+                caption = await generate_figure_caption(figure.image, figure.mime_type, has_transcript=False, context_text=context)
             except Exception as e:
                 print(f"  {figure.id}: CAPTION FAILED - {e!r}, using placeholder")
                 caption = "Figure caption unavailable (captioning failed at ingestion time)."
