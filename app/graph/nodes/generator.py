@@ -16,10 +16,23 @@ RAG_SYSTEM_PROMPT = (
     "just the bracketed number."
 )
 
+# Reached only when the orchestrator judged the message to be small talk, so
+# there are no excerpts here at all. The closing instruction is a backstop for
+# when that judgement was wrong: without it, a mis-routed real question gets
+# answered from the model's pretrained knowledge and presented with the same
+# confidence as a grounded answer, but with no citations - the single worst
+# output this system can produce. Better to ask the user to re-ask than to
+# invent something about a document we actually hold.
 CONVERSATIONAL_SYSTEM_PROMPT = (
     "You are a helpful assistant for a document Q&A tool. Respond naturally "
-    "to the user's message using the conversation history for context. This "
-    "message doesn't require document lookup."
+    "to the user's message using the conversation history for context - this "
+    "message was judged to be conversational rather than a question about the "
+    "documents.\n\n"
+    "If that judgement looks wrong and the user is in fact asking about the "
+    "content of a document, do not answer from your own knowledge. Say you "
+    "need to look it up and ask them to rephrase the question. Never state "
+    "facts about an organization, policy, product, or document as though you "
+    "had retrieved them - you have retrieved nothing here."
 )
 
 # Matches citation markers the model was asked to emit, e.g. "[2]" or "[1,3]".

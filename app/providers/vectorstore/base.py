@@ -37,6 +37,16 @@ class VectorStore(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def list_documents(self) -> list[dict]:
+        """Distinct documents currently in the store, as
+        {"doc_id", "doc_title", "source_filename", "chunk_count"}.
+
+        This is what lets a node describe the library to an LLM (see
+        app/graph/corpus.py) without anyone having to maintain a
+        hand-written list that drifts out of sync with what's ingested."""
+        raise NotImplementedError
+
+    @abstractmethod
     def delete_by_doc(self, doc_id: str) -> None:
         """Remove every chunk belonging to a document.
 

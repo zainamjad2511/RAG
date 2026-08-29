@@ -60,6 +60,14 @@ class Settings(BaseSettings):
     # --- Agentic loop (used starting V2) ---
     max_retries: int = 2
 
+    # One or two sentences describing what the ingested corpus is about, shown
+    # to the orchestrator so it can tell a question the documents cover from
+    # genuine small talk. Document *titles* are listed automatically from the
+    # vector store (see app/graph/corpus.py); this is for the topic context
+    # titles don't convey - e.g. "HR policy: leave, benefits, conduct".
+    # Optional: leave unset and the orchestrator sees the title list alone.
+    corpus_description: str | None = None
+
     # --- Vision / figure captioning (used starting V4) ---
     # The main LLM (SGLang server) has no vision projector loaded - Gemini's
     # free tier is used for image captioning only, at ingestion time.

@@ -337,6 +337,91 @@ written at ingestion and never read back; the answering LLM has no vision).
 the two demo PDFs via its hardcoded `DEMO_DOCS` list — point that at the
 real corpus (or parameterize it) before running.
 
+### Phase 11 — Routing fix & caption quality — DONE, measured
+
+**The bug this addresses.** The orchestrator decides whether a message needs
+retrieval at all. With no knowledge of what the library holds, it treated
+narrative questions as general knowledge — measured over 5 runs each:
+`"What is the deal with the desks at Valve?"` skipped retrieval **4/5** times,
+`"who decides what an employee should work on?"` **1/5**. On those runs the
+generator answered from the model's own pretrained knowledge, uncited,
+inventing a Valve program called "Holistic Employee Satisfaction (HES)" — for
+a handbook that was sitting in the index the whole time. Direct numeric
+lookups routed correctly 5/5, so this hit exactly the narrative questions a
+handbook demo leans on.
+
+- [x] **Corpus context** (`app/graph/corpus.py`): the orchestrator is now told
+      which documents exist. The list is derived from vector-store metadata,
+      not hand-maintained, so it can't drift from what's ingested; cached with
+      a 5-minute TTL, and degrades to "library is empty" rather than raising
+      if the store is unreachable. `VectorStore.list_documents()` added to
+      support it.
+- [x] **Operator-supplied topic context**: new `corpus_description` setting,
+      for what titles alone don't convey ("2024 Guide.pdf" says nothing).
+      Optional — the title list works on its own.
+- [x] **Prompt rewritten around the asymmetry.** A wrong YES costs one
+      discarded search; a wrong NO produces an ungrounded, uncitable answer
+      that nothing downstream can catch. The prompt now says so explicitly,
+      narrows NO to messages that aren't requests for information, and calls
+      out the exact trap ("questions that sound like general knowledge but
+      concern an organization the documents are about").
+- [x] **Fixed a silent hole in the routing code**: the decision was
+      `startswith("Y")`, so an empty, hedging, or malformed reply fell through
+      to the *dangerous* branch. It's now `not startswith("N")` — anything
+      unclear retrieves. 10 malformed-reply cases are pinned in tests.
+- [x] **Backstop in the generator**: if routing is still wrong, the
+      conversational prompt now forbids answering document questions from
+      memory and asks the user to rephrase instead.
+- [x] **Gemini caption preamble removed.** 53 of 66 captions (80%) opened with
+      "Based on the image provided, here is a detailed description:". Since a
+      caption *is* its chunk's embedded text, identical boilerplate across
+      most captions pulls those chunks together in embedding space — blunting
+      the very discrimination retrieval depends on — and wastes context
+      tokens. Fixed at both layers: the prompts now forbid a preamble, and
+      `_strip_preamble` removes one if the model emits it anyway. Validated
+      against all 66 real captions: 55 stripped, **0 emptied**, and every
+      genuine content opening ("This image is a black-and-white sketch…")
+      correctly preserved. Average caption 754 → 691 chars.
+- [x] 63 new tests (173 total).
+
+**Measured after re-ingesting both demo PDFs** (`scripts/eval_orchestrator.py`,
+5 runs x 12 labeled cases, against llama-3.1-8b-instruct-nvfp4):
+
+| | before | after |
+|---|---|---|
+| false NO-RAG (severe: ungrounded, uncitable answer) | 4/5 on the desks question | **0/60** |
+| false RAG (cheap: one discarded search) | - | 5/60 |
+
+All five remaining errors are the same case, `"Could you say that more
+briefly?"`, which retrieves when it shouldn't. That's the harmless direction,
+and it's partly an artifact of the eval calling the orchestrator with no
+conversation history - in the real graph the query rewriter resolves a
+follow-up like that against history first.
+
+End-to-end through the compiled graph, the two questions that previously
+produced invented content now answer correctly and cite:
+- "who decides what an employee should work on?" -> "You decide what to work
+  on after asking yourself the right questions" [valve_employee_handbook.pdf p9]
+- "What is the deal with the desks at Valve?" -> "The desks have wheels, which
+  serve as a reminder to consider where you could move yourself to be more
+  valuable" [valve_employee_handbook.pdf p23]
+
+**Caption results from the same re-ingest**: 0/66 captions opened with a
+preamble (was 53/66), 0 captioning failures (was 2), average caption length
+754 -> 319 chars - the prompt change also cut the markdown scaffolding, not
+just the opener. Native captions turned out not to exist in either demo PDF,
+so the `caption_text(doc)` fix is correct but saved no API calls *here*; it
+will on documents that do caption their figures.
+
+**One behavior change worth knowing.** The 401k contribution-limit question
+now declines ("the excerpts mention 403(b) limits, not a 401(k)-specific
+limit") where it previously answered "$24,500". Investigated: not a retrieval
+failure - the chunk holding $24,500 ranks #4 for that phrasing and #1 for
+"how much can I contribute to my retirement plan in 2026". The sentence
+stating the number doesn't itself say "401(k)", and the model declined to
+bridge that. Over-cautious rather than wrong, and the safe direction for a
+system whose main risk is confident wrong numbers.
+
 **Manual steps still needed (outside what I can do from here):**
 - [ ] Record a short screen capture of it working
 - [ ] Update the Upwork/Fiverr gig with the demo
@@ -369,6 +454,9 @@ relevant section.
 - [ ] Multi-hop query decomposition (§6.1)
 - [ ] Table-math sandboxed execution (§6.3)
 - [ ] Continuous eval / RAGAS wiring, with the SaaS privacy constraints (§6.5, §9)
+- [ ] Conversation history truncation or summarization node to prevent LLM context window exhaustion on long chats
+- [ ] Fix Orchestrator RAG-skip vulnerability (bias the prompt toward retrieval, or remove the conversational bypass entirely)
+- [ ] Trim chatty preamble from Gemini Vision Model figure captions during ingestion
 
 ---
 

@@ -18,6 +18,31 @@ class ChromaStore(VectorStore):
             metadatas=[c.metadata for c in chunks],
         )
 
+    def list_documents(self) -> list[dict]:
+        # Chroma has no "distinct" query, so this pulls every chunk's
+        # metadata and folds it down. Metadata-only (no documents, no
+        # embeddings) keeps it cheap at this corpus size; callers are
+        # expected to cache rather than call it per request.
+        result = self._collection.get(include=["metadatas"])
+
+        by_doc: dict[str, dict] = {}
+        for metadata in result["metadatas"] or []:
+            doc_id = metadata.get("doc_id")
+            if doc_id is None:
+                continue
+            entry = by_doc.get(doc_id)
+            if entry is None:
+                by_doc[doc_id] = {
+                    "doc_id": doc_id,
+                    "doc_title": metadata.get("doc_title"),
+                    "source_filename": metadata.get("source_filename"),
+                    "chunk_count": 1,
+                }
+            else:
+                entry["chunk_count"] += 1
+
+        return sorted(by_doc.values(), key=lambda d: (d["doc_title"] or d["doc_id"]))
+
     def delete_by_doc(self, doc_id: str) -> None:
         self._collection.delete(where={"doc_id": doc_id})
 
