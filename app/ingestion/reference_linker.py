@@ -1,12 +1,15 @@
 import re
 
 # Matches explicit numbered cross-references in narrative text - "Table 2",
-# "Figure 3", "slide 9". SEC 10-K/10-Q prose almost never numbers tables
-# this way (it refers to "Note 13" instead, which isn't traceable back to a
-# specific table_id without also capturing each table's SEC note number -
-# not currently extracted), but earnings-presentation decks number slides
-# explicitly and reference them constantly in footnotes (confirmed live:
-# JPM's deck has "see note 3 on slide 9" style references throughout).
+# "Figure 3", "slide 9".
+#
+# How well this works is entirely a property of the source document. Prose
+# that refers to assets by a scheme other than a plain number (e.g. "Note 13",
+# or "Fig. 2-2" chapter.figure numbering) doesn't match, and many documents
+# never number their tables in prose at all - both confirmed live, with zero
+# hits across two real documents. Slide decks are the opposite: they number
+# slides explicitly and cite them constantly in footnotes. Generalizing the
+# pattern set beyond this one form is a known open item.
 REFERENCE_RE = re.compile(r"\b(table|figure|slide)\s+(\d+)", re.IGNORECASE)
 
 

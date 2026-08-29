@@ -1,6 +1,7 @@
 from dataclasses import replace
 
 from app.config import get_reranker
+from app.graph.nodes.retrieve import RRF_K
 from app.graph.state import GraphState
 
 FINAL_TOP_K = 5  # how many chunks actually reach the generator, after rerank
@@ -8,28 +9,50 @@ FINAL_TOP_K = 5  # how many chunks actually reach the generator, after rerank
 # Blend weight for the cross-encoder score vs. the RRF score. Pure
 # rerank-only ranking was observed under-scoring a table chunk with an
 # exact keyword match (bge-reranker-base is a general-purpose model, not
-# tuned for dense numeric SEC-filing text) - blending in RRF prevents a
+# tuned for dense numeric tabular text) - blending in RRF prevents a
 # strong sparse/dense match from being fully buried by reranker
 # miscalibration, while still letting reranking dominate the common case.
 RERANK_WEIGHT = 0.5
 
 
 def _normalize(values: list[float]) -> list[float]:
+    """Min-max normalize. Used for the cross-encoder's scores, which are
+    unbounded logits with no meaningful absolute scale - only their order and
+    relative spacing within one candidate set carry information."""
+    if not values:
+        return []
     lo, hi = min(values), max(values)
     if hi == lo:
         return [1.0 for _ in values]
     return [(v - lo) / (hi - lo) for v in values]
 
 
+# The best score rrf_fuse can produce: rank 0 in both the dense and the sparse
+# list, i.e. 2 * 1/(RRF_K + 0). Dividing by this instead of min-max normalizing
+# keeps RRF's *absolute* meaning. Min-max here was actively misleading - it
+# forced the weakest candidate in the pool to 0.0 and the strongest to 1.0
+# regardless of how good either actually was, so a pool of uniformly poor
+# matches produced a confident-looking 1.0, and ties collapsed everything to
+# 1.0 and silently made the blend rerank-only.
+_MAX_RRF_SCORE = 2.0 / RRF_K
+
+
 async def rerank_node(state: GraphState) -> dict:
     query = state["rewritten_query"] or state["query"]
     candidates = state["retrieved_docs"]
+
+    # Nothing retrieved (empty/missing vector + keyword stores). The reranker
+    # itself handles this, but the blending below can't - and the graph's
+    # downstream behavior for zero docs is already correct: the evaluator
+    # judges empty context insufficient, the loop retries, then falls back.
+    if not candidates:
+        return {"retrieved_docs": []}
 
     rrf_score_by_id = {c.id: c.score for c in candidates}
     reranked = get_reranker().rerank(query, candidates)  # .score is now the cross-encoder score
 
     rerank_norm = dict(zip([c.id for c in reranked], _normalize([c.score for c in reranked])))
-    rrf_norm = dict(zip(rrf_score_by_id.keys(), _normalize(list(rrf_score_by_id.values()))))
+    rrf_norm = {id_: score / _MAX_RRF_SCORE for id_, score in rrf_score_by_id.items()}
 
     blended = [
         replace(c, score=RERANK_WEIGHT * rerank_norm[c.id] + (1 - RERANK_WEIGHT) * rrf_norm[c.id])

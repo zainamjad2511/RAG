@@ -1,12 +1,15 @@
 """
 Demo ingestion driver (Track 1, Phase 5): parse both demo PDFs -> summarize
-tables / caption figures -> heading-aware chunk (chunk_document) -> embed ->
+tables / caption figures -> chunk (strategy chosen by get_chunker) -> embed ->
 upsert into the vector + keyword stores, persisting raw tables/figures for
 verbatim lookup and citation at generation time.
 
-Deterministic chunk ids ({doc_id}-{i}) + upsert semantics on every store
-make this safe to re-run (Section 8.3 - idempotent retries), which matters
-here specifically since re-running during development is expected.
+Deterministic chunk ids ({doc_id}-{i}), a delete_by_doc sweep before each
+document, and upsert semantics on every store together make this safe to
+re-run (Section 8.3 - idempotent retries), which matters here specifically
+since re-running during development is expected. The delete matters as much
+as the upsert: ids are positional, so without it a run producing fewer
+chunks than the last would leave the difference orphaned in the stores.
 
 Usage: python -m scripts.ingest_demo
 """
@@ -47,6 +50,15 @@ async def ingest_document(doc_info: dict) -> tuple[int, int, int]:
     parser = get_document_parser("pdf")
     table_store = get_table_store()
     figure_store = get_figure_store()
+
+    # Clear this document from every store before re-ingesting it. Upsert on
+    # deterministic ids only overwrites chunks that still exist: because ids
+    # are positional ({doc_id}-{i}), a re-run that produces fewer chunks than
+    # the last one would strand the tail as permanently-retrievable stale
+    # text. Delete-then-upsert makes idempotency (Section 8.3) an actual
+    # invariant rather than something that happens to hold.
+    for store in (get_vector_store(), get_keyword_store(), table_store, figure_store):
+        store.delete_by_doc(doc_id)
 
     t0 = time.time()
     parsed = parser.parse(path, doc_id=doc_id)
@@ -109,8 +121,11 @@ async def ingest_document(doc_info: dict) -> tuple[int, int, int]:
     known_table_ids = {t.id for t in parsed.tables}
     known_figure_ids = {f.id for f in parsed.figures}
 
+    # Index off the *filtered* list, so the id suffix and the chunk_index
+    # metadata below always agree. Enumerating raw_chunks here instead would
+    # desynchronize the two the moment an empty chunk is skipped.
     text_chunks = []
-    for i, chunk in enumerate(raw_chunks):
+    for chunk in raw_chunks:
         if not chunk["text"]:
             continue
         ref_table_ids, ref_figure_ids = find_referenced_ids(chunk["text"], doc_id, known_table_ids, known_figure_ids)
@@ -118,7 +133,7 @@ async def ingest_document(doc_info: dict) -> tuple[int, int, int]:
         ref_figure_ids -= set(chunk["figure_ids"])
         text_chunks.append(
             {
-                "id": f"{doc_id}-{i}",
+                "id": f"{doc_id}-{len(text_chunks)}",
                 "text": chunk["text"],
                 "table_id": ",".join(chunk["table_ids"]),
                 "figure_id": ",".join(chunk["figure_ids"]),

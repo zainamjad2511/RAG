@@ -6,7 +6,7 @@ from docling.datamodel.pipeline_options import PdfPipelineOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling_core.types.doc.document import PictureItem, SectionHeaderItem, TableItem, TextItem
 
-from app.ingestion.table_handler import extract_row_labels, table_to_markdown
+from app.ingestion.table_handler import clean_table_rows, row_labels_from_rows, rows_to_markdown
 from app.providers.documentparser.base import (
     CorruptedDocumentError,
     DocumentParseError,
@@ -41,6 +41,25 @@ _CONVERTER = DocumentConverter(
         InputFormat.PDF: PdfFormatOption(pipeline_options=_PDF_PIPELINE_OPTIONS),
     }
 )
+
+
+def _caption_text(item, doc) -> str | None:
+    """The document's own caption for a table/figure, if it has one.
+
+    Must go through Docling's `caption_text(doc)`: `item.captions` is a list of
+    `RefItem`, whose only field is `cref` - a pointer into the document, not
+    text. Reading `.text` off those entries (the previous implementation)
+    silently yielded None for *every* asset, so the "already has a caption"
+    short-circuit in the ingestion driver never fired and all 97 assets in the
+    demo corpus paid for an LLM or vision call they may not have needed.
+
+    Defensive for the same reason as _provenance(): a caption is supplementary
+    data, and a Docling schema change shouldn't be able to fail a whole parse.
+    """
+    try:
+        return (item.caption_text(doc) or "").strip() or None
+    except Exception:
+        return None
 
 
 def _provenance(item) -> tuple[int | None, tuple[float, float, float, float] | None]:
@@ -94,9 +113,9 @@ class DoclingPdfParser(DocumentParser):
 
         for item, _level in items:
             if isinstance(item, TableItem):
-                self._process_table_item(item, doc_id, tables, text_blocks)
+                self._process_table_item(item, doc, doc_id, tables, text_blocks)
             elif isinstance(item, PictureItem):
-                self._process_picture_item(item, doc_id, figures, text_blocks)
+                self._process_picture_item(item, doc, doc_id, figures, text_blocks)
             elif isinstance(item, SectionHeaderItem):
                 self._process_section_header_item(item, text_blocks)
             elif isinstance(item, TextItem):
@@ -111,20 +130,24 @@ class DoclingPdfParser(DocumentParser):
 
         return ParsedDocument(text=full_text, text_blocks=text_blocks, tables=tables, figures=figures)
 
-    def _process_table_item(self, item: TableItem, doc_id: str, tables: list[ParsedTable], text_blocks: list[TextBlock]) -> None:
-        markdown = table_to_markdown(item)
+    def _process_table_item(
+        self, item: TableItem, doc, doc_id: str, tables: list[ParsedTable], text_blocks: list[TextBlock]
+    ) -> None:
+        # One clean pass over the table, feeding both the markdown and the
+        # row labels - they used to re-derive the same grid independently.
+        rows = clean_table_rows(item)
+        markdown = rows_to_markdown(rows)
         if not markdown:
             return
         page_no, bbox = _provenance(item)
         table_id = f"{doc_id}-table-{len(tables)}"
-        captions = getattr(item, "captions", [])
-        caption_text = " ".join([c.text.strip() for c in captions if hasattr(c, "text") and c.text]) or None
+        caption_text = _caption_text(item, doc)
 
         tables.append(
             ParsedTable(
                 id=table_id,
                 markdown=markdown,
-                row_labels=extract_row_labels(item),
+                row_labels=row_labels_from_rows(rows),
                 caption=caption_text,
                 page_no=page_no,
                 bbox=bbox,
@@ -132,15 +155,16 @@ class DoclingPdfParser(DocumentParser):
         )
         text_blocks.append(TextBlock(text=f"[TABLE:{table_id}]", page_no=page_no))
 
-    def _process_picture_item(self, item: PictureItem, doc_id: str, figures: list[ParsedFigure], text_blocks: list[TextBlock]) -> None:
+    def _process_picture_item(
+        self, item: PictureItem, doc, doc_id: str, figures: list[ParsedFigure], text_blocks: list[TextBlock]
+    ) -> None:
         if item.image is None:
             return
         page_no, bbox = _provenance(item)
         buf = io.BytesIO()
         item.image.pil_image.save(buf, format="PNG")
         figure_id = f"{doc_id}-figure-{len(figures)}"
-        captions = getattr(item, "captions", [])
-        caption_text = " ".join([c.text.strip() for c in captions if hasattr(c, "text") and c.text]) or None
+        caption_text = _caption_text(item, doc)
 
         figures.append(
             ParsedFigure(

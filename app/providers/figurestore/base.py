@@ -31,3 +31,10 @@ class FigureStore(ABC):
     @abstractmethod
     def get(self, figure_id: str) -> FigureRecord | None:
         raise NotImplementedError
+
+    @abstractmethod
+    def delete_by_doc(self, doc_id: str) -> None:
+        """Remove every figure belonging to a document, so re-ingesting it
+        can't leave assets from a previous run behind (see
+        VectorStore.delete_by_doc)."""
+        raise NotImplementedError

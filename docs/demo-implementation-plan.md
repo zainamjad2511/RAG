@@ -34,7 +34,7 @@ demo doesn't need them, and building them now would just delay shipping.
       (follows the same ABC+factory shape as the other providers, e.g.
       `VisionProvider`/`get_vision_provider()`)
 - [x] `ParsedDocument {text, text_blocks, tables, figures}` — `text_blocks`
-      added beyond the original `ParsedFiling` shape specifically to carry
+      added beyond the original parsed-document shape specifically to carry
       per-block page numbers without forcing a chunker rewrite yet
 - [x] Implemented `DoclingPdfParser` in
       `app/providers/documentparser/docling_parser.py`
@@ -90,14 +90,14 @@ demo doesn't need them, and building them now would just delay shipping.
 
 ### Phase 3 — Seam 5: Chunking (heading-aware default) — DONE
 - [x] Confirmed real heading structure exists in both PDFs — **135 headers**
-      in the benefits guide, **57** in the Valve handbook (SEC HTML had
-      zero; this is the first real evidence the heading-aware default is
-      viable, not just theoretically possible)
+      in the benefits guide, **57** in the Valve handbook (the previous
+      HTML source had zero; this is the first real evidence the
+      heading-aware default is viable, not just theoretically possible)
 - [x] Added `SectionHeaderItem` detection to `DoclingPdfParser` (must be
       checked before the generic `TextItem` branch, since
       `SectionHeaderItem` is a subclass of it — confirmed empirically)
 - [x] Added `is_heading` to `TextBlock`
-- [x] Implemented `chunk_document()` in `chunker.py` — extends the existing
+- [x] Implemented `HeadingAwareChunker` in `chunker.py` — extends the existing
       asset-boundary logic (same one-asset-per-chunk rule, same
       `ASSET_CONTEXT_WORDS` cap) with a forced boundary at every heading
       transition; overlap never carries across a section boundary
@@ -106,7 +106,7 @@ demo doesn't need them, and building them now would just delay shipping.
       independent of heading signal (it fragments every table into
       per-row sub-chunks); building on our own proven table-safe logic was
       the right call even now that headings exist
-- [x] `chunk_text_with_assets` (flat string, no headings) kept as-is for
+- [x] `FallbackChunker` (flat string, no headings) kept as-is for
       the fallback case
 - [x] `parent_section_id` populated per chunk (§5.4/§6.2)
 - [x] Verified against real data — **zero chunks with more than one asset**
@@ -124,7 +124,7 @@ demo doesn't need them, and building them now would just delay shipping.
   query. Left as a Track 2 polish item, not fixed here.
 
 ### Phase 4 — Provenance & citation metadata — DONE
-- [x] Added `page_no` tracking to `chunk_document()` — the page a chunk's
+- [x] Added `page_no` tracking to `HeadingAwareChunker` — the page a chunk's
       content started on, carried from `TextBlock.page_no` (Section 5.1).
       Preserved across an overlap-carried tail, reset on a genuine fresh
       start (section/asset boundary)
@@ -185,12 +185,11 @@ after the fix: completed cleanly in ~12 minutes, no hang.
       stated design principle)
 - [x] Added `citations: list[dict]` to `GraphState`, wired through
       `app/api/chat.py`'s `Source` model and initial state
-- [x] Found and fixed three stale SEC-specific spots while touching this
+- [x] Found and fixed three stale source-specific spots while touching this
       code — necessary for the demo to make sense, not scope creep: the
-      generator's system prompts ("SEC filings" → "uploaded documents"),
-      the fallback message ("in the filings" → "in the documents"), and
-      `chat.py`'s `Source` model (`ticker`/`form`/`chunk_index` →
-      `source_filename`/`doc_title`/`page_no`)
+      generator's system prompts, the fallback message (both of which named
+      one specific document type), and `chat.py`'s `Source` model, which
+      now returns `source_filename`/`doc_title`/`page_no`
 - [x] Verified end-to-end against real ingested data: retrieved the PTO
       table for "How many PTO days do I get after 3 years of service?",
       generator correctly identified the "more than 1 but fewer than 5
@@ -210,8 +209,8 @@ for prioritizing that verification step in Track 2.
 - [x] Ran 6 real questions through the **full compiled graph** (not just
       generator in isolation) — one benefits-guide numeric lookup, one
       dental premium lookup, one 401k limit lookup, two Valve handbook
-      narrative questions, one negative control (stock ticker — neither
-      document covers this)
+      narrative questions, one negative control (a topic neither document
+      covers)
 - [x] Found and fixed a real bug during the first run: the evaluator judged
       the correct PTO table "insufficient" because the question asked about
       "3 years" while the table only has tenure *brackets* ("more than 1 but
@@ -220,8 +219,8 @@ for prioritizing that verification step in Track 2.
       bracket/range matching. Re-verified the negative control (Q6) still
       correctly declines after the fix — the fix didn't make the evaluator
       falsely permissive.
-- [x] Also found and fixed three remaining stale SEC-specific prompts while
-      testing the full pipeline (`orchestrator.py`'s system prompt was the
+- [x] Also found and fixed three remaining stale source-specific prompts
+      while testing the full pipeline (`orchestrator.py`'s system prompt was the
       last one) — necessary for the full graph to make sense end-to-end
 - [x] Clean, correct, consistently-reproducible results: dental premium
       lookup, 401k limit lookup, Valve "who decides what to work on" — all
@@ -249,7 +248,94 @@ not a new problem.
 ### Phase 8 — Downstream Enrichment (AI Captioning) — DONE
 - [x] Implement an LLM-based caption generator for tables missing native captions, extracting context primarily from the markdown header row and row labels.
 - [x] Implement a Vision-Language Model (VLM) caption generator for figures and images that lack native captions.
-- [x] Ensure the downstream ingestion/chunking pipeline dynamically injects these AI-generated captions alongside the `[TABLE:id]` and `[FIGURE:id]` placeholders within the `text_blocks` before final chunking.
+- [x] The chunker splices each AI-generated summary/caption **in place of** its
+      `[TABLE:id]`/`[FIGURE:id]` placeholder (via the `asset_texts` map), so the
+      asset's text is embedded inline in its surrounding narrative. Note this is
+      a substitution, not an injection *alongside* the placeholder in
+      `text_blocks` — the placeholder blocks are what let the chunker force a
+      one-asset-per-chunk boundary, so they have to survive until chunking.
+
+**Correction (found in a later review):** the "missing native captions"
+condition above was **not actually working**. `docling_parser.py` read captions
+via `[c.text for c in item.captions if hasattr(c, "text")]`, but Docling's
+`captions` is a list of `RefItem`, whose only field is `cref` — so the filter
+matched nothing and `caption` came back `None` for every asset. The
+`if table.caption:` / `if figure.caption:` short-circuits in `ingest_demo.py`
+were dead code. The corpus proves it: 31 tables + 66 figures = 97 assets, and
+the Phase 5 run made ~97 LLM/vision calls — every asset took the AI path
+regardless of whether the PDF already captioned it. Now fixed to use Docling's
+own `caption_text(doc)`, with a regression test pinning `RefItem`'s shape.
+**The stored corpus was not re-ingested**, so it still reflects the all-AI-captions
+state; the saving only lands on the next ingest.
+
+### Phase 9 — Correctness pass over the implemented pipeline — DONE
+
+A review of the code against this plan and the architecture diagram. Two further
+bugs, both in code paths that had never executed:
+
+- [x] **`FallbackChunker` crashed the ingestion driver.** It returned chunk
+      dicts without `parent_section_id`/`page_no`, which `ingest_demo.py` reads
+      unconditionally. Both demo PDFs have headings, so `HeadingAwareChunker`
+      was always selected and the heading-less path never ran. Both chunkers now
+      build their dicts through one `_chunk_record` helper, so the key set can't
+      drift again.
+- [x] **`rerank_node` crashed on zero candidates** (`min()` on an empty
+      sequence) — reachable any time the vector or keyword store is empty.
+- [x] **Asset IDs were dropped by overlap carry**: a size-triggered flush
+      carried the overlap tail forward but reset `table_ids`, so table-summary
+      text could land in a chunk with no `table_id` — and `context_piece` would
+      then never inject that table's raw markdown for it.
+- [x] **`delete_by_doc` added to all four stores** and called before each
+      document is re-ingested. Phase 5 claimed idempotent re-runs (§8.3) on the
+      strength of deterministic ids + upsert, but ids are *positional*: a re-run
+      producing fewer chunks than the last would strand the tail as
+      permanently-retrievable stale text. Verified the current stores are clean
+      (234 chunks, contiguous) — this closes the hole prospectively.
+- [x] Chunk id suffix and `chunk_index` metadata now derive from the same index
+      (they'd desynchronize the moment an empty chunk was skipped).
+- [x] Hardened `table_handler.py` against malformed tables (zero cells,
+      out-of-grid cell offsets) that would have failed a whole document parse.
+- [x] **Test suite added** (`tests/`, 110 tests) — it was empty, so every
+      "verified against real data" claim above rested on one-off manual checks.
+      Both crash bugs would have been caught by a five-line test.
+
+**Known-inaccurate docs corrected in the same pass:** the architecture diagram
+showed a query router with an LLM decomposition branch (never built — Track 2
+§6.1) and claimed raw *images* are fetched from SQLite at answer time (they're
+written at ingestion and never read back; the answering LLM has no vision).
+
+### Phase 10 — Corpus reset & single-source cleanup — DONE
+
+- [x] **All stores emptied.** Chroma (234 chunks), the BM25 pickle (234), and
+      the SQLite `tables` (31) / `figures` (66) / `messages` / `request_logs`
+      rows were all cleared; `data/chroma/` and `data/bm25_index.pkl` deleted
+      outright so they rebuild from scratch on the next ingest. The demo PDFs
+      under `data/demo_docs/` were kept — they're the only corpus that
+      currently exercises the pipeline end to end.
+- [x] **Chroma collection renamed** `filings` → `documents`, in
+      `app/config.py`, `ChromaStore`'s default, `.env` and `.env.example`.
+      Safe only because the store is empty: the collection name is the
+      storage key, so renaming it with data loaded would make that data
+      unreachable.
+- [x] **Every reference to the original single-source corpus removed** from
+      code, comments, docs and the frontend. The reasoning those comments
+      encoded was kept and re-framed generically (e.g. "that HTML source
+      carried no heading signal" rather than naming the source), since the
+      *why* behind the table-cleaning, chunk-boundary and reference-linking
+      heuristics is still the live rationale.
+- [x] Deleted `docs/v2-graph-architecture.md` (described a pipeline that no
+      longer exists) and `scripts/smoke_test_v0.py` (hardcoded a fact about
+      one specific company).
+- [x] **Fixed a broken frontend**: `frontend/app/page.tsx` still read
+      `s.ticker` / `s.form` / `s.chunk_index` / `s.score` off each source,
+      but Phase 6 changed the API's `Source` model to
+      `source_filename`/`doc_title`/`page_no` with no `score` field at all —
+      so `s.score.toFixed(3)` threw on every answer that returned sources.
+      Now mirrors the real model, with the sources panel hidden when empty.
+
+**Next ingest is a clean slate.** `scripts/ingest_demo.py` still points at
+the two demo PDFs via its hardcoded `DEMO_DOCS` list — point that at the
+real corpus (or parameterize it) before running.
 
 **Manual steps still needed (outside what I can do from here):**
 - [ ] Record a short screen capture of it working

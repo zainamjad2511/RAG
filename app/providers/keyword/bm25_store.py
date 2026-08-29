@@ -48,6 +48,20 @@ class BM25KeywordStore(KeywordStore):
                 self._metadatas.append(chunk.metadata)
 
         self._rebuild_index()
+        self._persist()
+
+    def delete_by_doc(self, doc_id: str) -> None:
+        keep = [i for i, m in enumerate(self._metadatas) if m.get("doc_id") != doc_id]
+        if len(keep) == len(self._ids):
+            return
+
+        self._ids = [self._ids[i] for i in keep]
+        self._texts = [self._texts[i] for i in keep]
+        self._metadatas = [self._metadatas[i] for i in keep]
+        self._rebuild_index()
+        self._persist()
+
+    def _persist(self) -> None:
         self._persist_path.parent.mkdir(parents=True, exist_ok=True)
         with open(self._persist_path, "wb") as f:
             pickle.dump({"ids": self._ids, "texts": self._texts, "metadatas": self._metadatas}, f)

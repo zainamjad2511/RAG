@@ -5,7 +5,7 @@ from dataclasses import dataclass
 @dataclass
 class TableRecord:
     id: str
-    doc_id: str  # e.g. "AAPL-10-K-0000320193-25-000079"
+    doc_id: str  # platform-assigned id of the source document
     markdown: str
     summary: str
     # Source page, when the parser can supply one (see
@@ -26,4 +26,11 @@ class TableStore(ABC):
 
     @abstractmethod
     def get(self, table_id: str) -> TableRecord | None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def delete_by_doc(self, doc_id: str) -> None:
+        """Remove every table belonging to a document, so re-ingesting it
+        can't leave assets from a previous run behind (see
+        VectorStore.delete_by_doc)."""
         raise NotImplementedError

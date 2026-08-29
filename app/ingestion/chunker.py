@@ -6,49 +6,49 @@ from app.providers.documentparser.base import ParsedDocument
 
 # Matches the placeholder docling_parser.py inserts into narrative text at
 # the exact position a table or figure occurred. Both asset types get the
-# same splice-with-forced-boundary treatment (see chunk_text_with_assets) -
+# same splice-with-forced-boundary treatment (see FallbackChunker) -
 # the dilution risk is the same whether two tables, two figures, or one of
 # each land in the same fixed-size window.
 ASSET_PLACEHOLDER_RE = re.compile(r"\[(TABLE|FIGURE):([\w-]+)\]")
 
 # Max words of preceding narrative kept immediately before an asset's
 # spliced content. Without this cap, an asset sitting late in a long
-# unrelated section (e.g. right after a multi-hundred-word tariffs/legal
+# unrelated section (e.g. right after a multi-hundred-word legal
 # paragraph) inherits all of that leading text into its chunk - confirmed
 # live to dilute the chunk's embedding enough that dense retrieval dropped
-# it entirely for a query the table directly answered. SEC HTML doesn't
-# reliably mark section headings (checked: Docling's HTML backend has
-# neither a heading label nor formatting metadata for this filing's section
-# titles), so we can't detect "start of a new section" directly - trimming
-# to a short recent window is a cheap proxy that still keeps the
-# sentence(s) actually introducing the asset.
+# it entirely for a query the table directly answered.
+#
+# HeadingAwareChunker can detect a real section boundary and doesn't need
+# the proxy, but still applies the cap: a single section can be long enough
+# for the same dilution to happen inside it. FallbackChunker has no heading
+# signal at all (some sources genuinely carry none - plenty of real-world
+# HTML exposes neither a heading label nor any formatting metadata that
+# would let one be inferred), so for it this window is the only defence.
 ASSET_CONTEXT_WORDS = 100
 
 
-def chunk_text(text: str, chunk_size: int | None = None, chunk_overlap: int | None = None) -> list[str]:
-    """Split text into overlapping word-count windows.
-
-    Word count is a simple, dependency-free stand-in for token count - close
-    enough for chunk sizing (a real tokenizer would only shift the count by
-    ~20-30%, not change the retrieval behavior this is tuning for).
-    """
-    chunk_size = chunk_size or settings.chunk_size
-    chunk_overlap = chunk_overlap or settings.chunk_overlap
-    if chunk_overlap >= chunk_size:
-        raise ValueError("chunk_overlap must be smaller than chunk_size")
-
-    words = text.split()
-    if not words:
-        return []
-
-    step = chunk_size - chunk_overlap
-    chunks = []
-    for start in range(0, len(words), step):
-        window = words[start : start + chunk_size]
-        chunks.append(" ".join(window))
-        if start + chunk_size >= len(words):
-            break
-    return chunks
+def _chunk_record(
+    words: list[str],
+    table_ids: list[str],
+    figure_ids: list[str],
+    parent_section_id: str | None = None,
+    page_no: int | None = None,
+) -> dict:
+    """Build one chunk dict. Every Chunker implementation goes through here so
+    the key set is identical across them - callers (scripts/ingest_demo.py)
+    read `parent_section_id`/`page_no` unconditionally, so a chunker that
+    omits them raises KeyError rather than degrading gracefully. That was a
+    real bug: FallbackChunker omitted both, and since every document tested so
+    far had headings, the fallback path never ran and never surfaced it.
+    Values may be None (FallbackChunker works from the flat text string and
+    genuinely has no section or page signal); the keys may not be missing."""
+    return {
+        "text": " ".join(words),
+        "table_ids": list(table_ids),
+        "figure_ids": list(figure_ids),
+        "parent_section_id": parent_section_id,
+        "page_no": page_no,
+    }
 
 
 class FallbackChunker(Chunker):
@@ -56,8 +56,8 @@ class FallbackChunker(Chunker):
     placeholders, splicing each asset's embed text (from `asset_texts`) in
     place of its placeholder.
 
-    Unlike chunk_text(), a chunk boundary is forced around each asset: a
-    single chunk never carries more than one asset's spliced content. Two
+    A chunk boundary is forced around each asset: a single chunk never
+    carries more than one asset's spliced content. Two
     assets that sit close together in the source document (common right
     after each other, e.g. back-to-back segment/product breakdown tables)
     would otherwise land in the same fixed-size window and dilute the
@@ -74,7 +74,10 @@ class FallbackChunker(Chunker):
     long, unrelated section would otherwise inherit that whole section into
     its chunk (see ASSET_CONTEXT_WORDS docstring above).
 
-    Returns a list of {"text": str, "table_ids": list[str], "figure_ids": list[str]}.
+    Returns the chunk dicts described on the Chunker ABC. Having no
+    heading or page signal to work from, this strategy always reports
+    parent_section_id and page_no as None - it reports them, though; see
+    _chunk_record for why that distinction bit once already.
     """
     
     def chunk(
@@ -102,13 +105,7 @@ class FallbackChunker(Chunker):
         def flush(carry_overlap: bool) -> None:
             nonlocal current_words, current_table_ids, current_figure_ids
             if current_words:
-                chunks.append(
-                    {
-                        "text": " ".join(current_words),
-                        "table_ids": list(current_table_ids),
-                        "figure_ids": list(current_figure_ids),
-                    }
-                )
+                chunks.append(_chunk_record(current_words, current_table_ids, current_figure_ids))
             current_words = current_words[-chunk_overlap:] if carry_overlap else []
             current_table_ids = []
             current_figure_ids = []
@@ -117,7 +114,13 @@ class FallbackChunker(Chunker):
         while i < len(parts):
             for word in parts[i].split():  # narrative segment
                 if len(current_words) >= chunk_size:
-                    flush(carry_overlap=True)
+                    # Don't carry overlap out of a chunk that holds an asset:
+                    # the carried tail would be asset text (a table summary,
+                    # say) landing in a chunk with no table_id metadata, so
+                    # context_piece would never inject that table's raw
+                    # markdown for it - silently defeating the backstop the
+                    # asset metadata exists to provide.
+                    flush(carry_overlap=not (current_table_ids or current_figure_ids))
                 current_words.append(word)
             if i + 2 >= len(parts):
                 break
@@ -132,9 +135,7 @@ class FallbackChunker(Chunker):
             i += 3
 
         if current_words:
-            chunks.append(
-                {"text": " ".join(current_words), "table_ids": list(current_table_ids), "figure_ids": list(current_figure_ids)}
-            )
+            chunks.append(_chunk_record(current_words, current_table_ids, current_figure_ids))
 
         return chunks
 
@@ -160,9 +161,9 @@ class HeadingAwareChunker(Chunker):
     started on - a citation-granularity approximation, not exact for
     chunks that happen to straddle a page boundary (see architecture doc
     §5.1/§6.4 - this is the data citations are built from). Callers without
-    reliable heading signal should use chunk_text_with_assets instead, not
-    this function with an empty heading set - that would just produce one
-    giant unbroken section.
+    reliable heading signal should use FallbackChunker instead, not this
+    one with an empty heading set - that would just produce one giant
+    unbroken section.
     """
     
     def chunk(
@@ -189,13 +190,13 @@ class HeadingAwareChunker(Chunker):
             nonlocal current_words, current_table_ids, current_figure_ids, current_page
             if current_words:
                 chunks.append(
-                    {
-                        "text": " ".join(current_words),
-                        "table_ids": list(current_table_ids),
-                        "figure_ids": list(current_figure_ids),
-                        "parent_section_id": current_section,
-                        "page_no": current_page,
-                    }
+                    _chunk_record(
+                        current_words,
+                        current_table_ids,
+                        current_figure_ids,
+                        parent_section_id=current_section,
+                        page_no=current_page,
+                    )
                 )
             current_words = current_words[-chunk_overlap:] if carry_overlap else []
             current_table_ids = []
@@ -231,7 +232,13 @@ class HeadingAwareChunker(Chunker):
                 current_page = block.page_no
             for word in block.text.split():
                 if len(current_words) >= chunk_size:
-                    flush(carry_overlap=True)
+                    # Same asset-metadata reasoning as FallbackChunker above.
+                    flush(carry_overlap=not (current_table_ids or current_figure_ids))
+                    # A non-carrying flush clears current_page, but we're still
+                    # mid-block - re-seed from this block so the remainder of
+                    # it doesn't accumulate into a chunk with page_no=None.
+                    if current_page is None:
+                        current_page = block.page_no
                 current_words.append(word)
 
         flush(carry_overlap=False)

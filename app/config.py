@@ -39,7 +39,10 @@ class Settings(BaseSettings):
 
     # --- Vector store ---
     chroma_persist_path: str = "./data/chroma"
-    chroma_collection: str = "filings"
+    # The collection name is the storage key: changing it makes an existing
+    # corpus unreachable (queries silently return nothing) until everything
+    # is re-ingested, so treat it as fixed once documents are loaded.
+    chroma_collection: str = "documents"
 
     # --- Reranker ---
     reranker_model: str = "BAAI/bge-reranker-base"

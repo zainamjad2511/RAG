@@ -6,7 +6,7 @@ from app.providers.vectorstore.base import Chunk, RetrievedChunk, VectorStore
 class ChromaStore(VectorStore):
     """Local, on-disk Chroma vector store."""
 
-    def __init__(self, persist_path: str = "./data/chroma", collection_name: str = "filings") -> None:
+    def __init__(self, persist_path: str = "./data/chroma", collection_name: str = "documents") -> None:
         client = chromadb.PersistentClient(path=persist_path)
         self._collection = client.get_or_create_collection(collection_name)
 
@@ -17,6 +17,9 @@ class ChromaStore(VectorStore):
             documents=[c.text for c in chunks],
             metadatas=[c.metadata for c in chunks],
         )
+
+    def delete_by_doc(self, doc_id: str) -> None:
+        self._collection.delete(where={"doc_id": doc_id})
 
     def query(self, embedding: list[float], top_k: int = 5) -> list[RetrievedChunk]:
         result = self._collection.query(query_embeddings=[embedding], n_results=top_k)

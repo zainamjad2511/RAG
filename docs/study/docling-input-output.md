@@ -77,7 +77,7 @@ page — even though we don't currently use that.
 
 ## What we actually do with it
 
-`parse_filing_with_tables()` doesn't use Docling's own `export_to_markdown()`
+`DoclingPdfParser.parse()` doesn't use Docling's own `export_to_markdown()`
 — it walks `iterate_items()` directly, because we need structured access
 (real `TableItem.data.table_cells` for our own cleaning logic, real image
 bytes from `PictureItem.image`), not a flattened markdown string.
@@ -90,19 +90,19 @@ flowchart LR
     IT -->|TableItem| TH[table_handler.py<br/>clean + structure]
     IT -->|PictureItem| FIG[figure image bytes]
     IT -->|TextItem| TXT[narrative text]
-    TH --> PF[ParsedFiling<br/>text + tables + figures]
+    TH --> PF[ParsedDocument<br/>text + text_blocks + tables + figures]
     FIG --> PF
     TXT --> PF
 ```
 
-That last box — `ParsedFiling{text, tables, figures}` — is **our** contract,
+That last box — `ParsedDocument{text, text_blocks, tables, figures}` — is **our** contract,
 not Docling's. It's what every downstream step (chunker, reference linker,
 context builder) actually depends on. Docling's job ends at producing
 `DoclingDocument`; everything from there is our own extraction/normalization
 logic sitting on top of it.
 
 This is the key seam boundary for the `DocumentParser` interface: the ABC's
-job is "take a raw file, return `ParsedFiling`" — *how* it gets there
+job is "take a raw file, return `ParsedDocument`" — *how* it gets there
 (Docling walking `iterate_items()`, or an entirely different tool for audio)
 is fully hidden behind that contract.
 

@@ -29,6 +29,10 @@ class SQLiteTableStore(TableStore):
         )
         self._conn.commit()
 
+    def delete_by_doc(self, doc_id: str) -> None:
+        self._conn.execute("DELETE FROM tables WHERE doc_id = ?", (doc_id,))
+        self._conn.commit()
+
     def get(self, table_id: str) -> TableRecord | None:
         row = self._conn.execute(
             "SELECT id, doc_id, markdown, summary, page_no FROM tables WHERE id = ?", (table_id,)

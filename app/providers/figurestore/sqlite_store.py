@@ -40,6 +40,10 @@ class SQLiteFigureStore(FigureStore):
         )
         self._conn.commit()
 
+    def delete_by_doc(self, doc_id: str) -> None:
+        self._conn.execute("DELETE FROM figures WHERE doc_id = ?", (doc_id,))
+        self._conn.commit()
+
     def get(self, figure_id: str) -> FigureRecord | None:
         row = self._conn.execute(
             "SELECT id, doc_id, image, mime_type, caption, transcript, page_no FROM figures WHERE id = ?",

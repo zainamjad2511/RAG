@@ -56,6 +56,12 @@ class ParsedFigure:
     id: str
     image: bytes
     mime_type: str
+    # An exact text rendering of the figure, when the source format carries
+    # one (PPTX speaker notes/alt text, HTML alt attributes). More reliable
+    # than a vision caption for numbers, so figure_caption.py shifts the
+    # vision model to visual framing when it's present. No parser populates
+    # it today - DoclingPdfParser always passes None, since a PDF figure is
+    # just an image - so the with-transcript path is Track 2's to exercise.
     transcript: str | None
     caption: str | None = None
     page_no: int | None = None
@@ -67,12 +73,11 @@ class ParsedDocument:
     """The seam-1 output contract every downstream ingestion step depends
     on - parser-agnostic by design (see docs/multimodal-ingestion-architecture.md).
 
-    `text` is the flattened narrative string with asset placeholders, kept
-    for compatibility with the existing chunker (chunk_text_with_assets).
-    `text_blocks` carries the same content broken into page-tagged segments,
-    in order - not yet consumed by the chunker (that's a later phase), but
-    captured now rather than discarded, since retrofitting provenance after
-    the fact means re-ingesting every document (see architecture doc §5.1).
+    `text` is the flattened narrative string with asset placeholders, which
+    FallbackChunker consumes. `text_blocks` carries the same content broken
+    into page-tagged segments, in order - that's what HeadingAwareChunker
+    needs to find section boundaries and to attach a source page to every
+    chunk (see architecture doc §5.1).
     """
 
     text: str

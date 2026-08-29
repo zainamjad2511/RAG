@@ -13,18 +13,17 @@ def _split_ids(chunk, key: str) -> list[str]:
 
 
 def context_piece(chunk) -> str:
-    """Ingestion embeds each table's summary (and each figure's full
-    caption+transcript) inline in the surrounding narrative text, not as a
-    separate floating chunk, so chunk.text is always real content worth
-    keeping on its own.
+    """Ingestion embeds each table's summary (and each figure's caption)
+    inline in the surrounding narrative text, not as a separate floating
+    chunk, so chunk.text is always real content worth keeping on its own.
 
     table_id metadata marks tables whose content is already embedded in
     this chunk - the raw markdown still gets swapped in, since the embedded
-    text is a deliberately lossy summary (see ingest_v3.py). figure_id
-    marks figures already embedded here too, but nothing further is
-    injected for them - a figure's embedded caption+transcript already IS
-    its exact content, not a summary needing a backstop (see
-    figure_caption.py for why).
+    text is a deliberately lossy summary (see scripts/ingest_demo.py).
+    figure_id marks figures already embedded here too, but nothing further
+    is injected for them - a figure's embedded caption already IS its exact
+    content, not a summary needing a backstop (see figure_caption.py for
+    why), and the stored image is of no use to a text-only LLM.
 
     ref_table_id/ref_figure_id mark assets this chunk's prose explicitly
     references ("see note 3 on slide 9") without embedding - since nothing
@@ -52,6 +51,11 @@ def context_piece(chunk) -> str:
         figure_store = get_figure_store()
         figures = [f for fid in ref_figure_ids if (f := figure_store.get(fid)) is not None]
         if figures:
+            # transcript is part of the FigureRecord contract but no parser
+            # populates it yet - DoclingPdfParser always sets it to None, so
+            # today this is caption-only. PPTX/HTML sources (Track 2) carry
+            # real alt-text/speaker-note transcripts, which is what the field
+            # is here for.
             figure_texts = [f.caption + (f"\n{f.transcript}" if f.transcript else "") for f in figures]
             pieces.append("Also referenced elsewhere in this excerpt - figure(s):\n" + "\n\n".join(figure_texts))
 

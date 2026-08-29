@@ -15,15 +15,23 @@ def _build_sparse_grid(table_data) -> list[list[str]]:
     grid = [["" for _ in range(table_data.num_cols)] for _ in range(table_data.num_rows)]
     for cell in table_data.table_cells:
         text = _clean_cell(cell.text)
-        if text:
-            grid[cell.start_row_offset_idx][cell.start_col_offset_idx] = text
+        if not text:
+            continue
+        row, col = cell.start_row_offset_idx, cell.start_col_offset_idx
+        # A cell whose offsets fall outside the declared grid would raise
+        # IndexError and fail the whole document parse. Docling's num_rows/
+        # num_cols and its cell offsets come from different stages of the
+        # table model, so they aren't guaranteed to agree; dropping the stray
+        # cell costs one value, crashing costs the document.
+        if 0 <= row < table_data.num_rows and 0 <= col < table_data.num_cols:
+            grid[row][col] = text
     return grid
 
 
 def _find_column_groups(table_data) -> list[tuple[int, int]]:
-    """SEC tables rarely mark real <th> headers, so `column_header` on cells
-    isn't reliable, and tables can have multiple stacked header levels (a
-    wide "Years ended" super-header above the real per-year sub-header) -
+    """Real-world tables often don't mark true <th> headers, so
+    `column_header` on cells isn't reliable, and a table can have several
+    stacked header levels (a wide super-header above the real sub-header) -
     picking "the" header row breaks on those.
 
     Instead: group rows by their exact set of (start_col, end_col)
@@ -36,6 +44,8 @@ def _find_column_groups(table_data) -> list[tuple[int, int]]:
         rows.setdefault(cell.start_row_offset_idx, []).append((cell.start_col_offset_idx, cell.end_col_offset_idx))
 
     shape_counts = Counter(tuple(sorted(cells)) for cells in rows.values())
+    if not shape_counts:  # a table with no cells at all - most_common(1) is empty
+        return []
     most_common_shape, _ = shape_counts.most_common(1)[0]
     return list(most_common_shape)
 
@@ -77,8 +87,15 @@ def _looks_like_table_of_contents(rows: list[list[str]]) -> bool:
     return dot_leader_count / len(cells) > 0.3
 
 
-def table_to_markdown(table) -> str:
-    rows = clean_table_rows(table)
+# The row-consuming half of this module takes an already-cleaned grid rather
+# than a Docling table, so a caller processing one table can call
+# clean_table_rows() once and feed both functions - it used to run the full
+# sparse-grid + column-grouping pass twice per table, once for the markdown
+# and again for the labels. The table-taking wrappers below are kept for
+# callers that only need one of the two.
+
+
+def rows_to_markdown(rows: list[list[str]]) -> str:
     if len(rows) < 2 or _looks_like_table_of_contents(rows):
         return ""
 
@@ -87,16 +104,23 @@ def table_to_markdown(table) -> str:
     return df.to_markdown(index=False)
 
 
-def extract_row_labels(table) -> list[str]:
-    """First-column values from each data row (e.g. "Diluted", "Net income").
-    A one-sentence table summary can easily omit a specific line item a
-    table actually contains - these labels get appended to what's embedded
-    so exact-term (BM25) search can still find the table even when the
-    summary's semantic gist misses it."""
-    rows = clean_table_rows(table)
+def row_labels_from_rows(rows: list[list[str]]) -> list[str]:
+    """First-column values from each data row (e.g. "Employee only",
+    "1-5 years of service"). A one-sentence table summary can easily omit a
+    specific line item a table actually contains - these labels get appended
+    to what's embedded so exact-term (BM25) search can still find the table
+    even when the summary's semantic gist misses it."""
     if len(rows) < 2:
         return []
 
     labels = [row[0] for row in rows[1:] if row[0]]
     # de-dupe while preserving order
     return list(dict.fromkeys(labels))
+
+
+def table_to_markdown(table) -> str:
+    return rows_to_markdown(clean_table_rows(table))
+
+
+def extract_row_labels(table) -> list[str]:
+    return row_labels_from_rows(clean_table_rows(table))

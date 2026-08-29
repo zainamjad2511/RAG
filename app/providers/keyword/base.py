@@ -15,3 +15,9 @@ class KeywordStore(ABC):
     @abstractmethod
     def query(self, query_text: str, top_k: int = 5) -> list[RetrievedChunk]:
         raise NotImplementedError
+
+    @abstractmethod
+    def delete_by_doc(self, doc_id: str) -> None:
+        """Remove every chunk belonging to a document - see VectorStore's
+        delete_by_doc for why upsert alone isn't enough."""
+        raise NotImplementedError

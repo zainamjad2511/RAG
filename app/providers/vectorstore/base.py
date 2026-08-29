@@ -35,3 +35,14 @@ class VectorStore(ABC):
     def query(self, embedding: list[float], top_k: int = 5) -> list[RetrievedChunk]:
         """Return the top_k chunks most similar to the given embedding."""
         raise NotImplementedError
+
+    @abstractmethod
+    def delete_by_doc(self, doc_id: str) -> None:
+        """Remove every chunk belonging to a document.
+
+        Upsert alone does not make re-ingestion idempotent: chunk ids are
+        positional ({doc_id}-{i}), so re-ingesting a document that now yields
+        *fewer* chunks leaves the tail of the previous run orphaned in the
+        store - still retrievable, still carrying stale text, with nothing to
+        overwrite it. Callers delete a document before re-upserting it."""
+        raise NotImplementedError

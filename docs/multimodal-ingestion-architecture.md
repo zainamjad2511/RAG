@@ -1,14 +1,13 @@
 # Multi-Modal Ingestion Architecture (Rebuild)
 
-## Status: planning — supersedes the V3/V4 SEC-specific pipeline
+## Status: planning — supersedes the earlier single-source pipeline
 
 This document is the ground-up design for the ingestion pipeline (source
-file → text chunks ready for embedding), replacing the SEC-EDGAR-specific
-implementation built in V3/V4. That implementation is being torn down
-because it was tuned against one messy source (SEC HTML filings) and
-several of its components — table cleaning, chunk boundaries, reference
-regex — were empirically fitted to that source's specific quirks, not
-derived generically.
+file → text chunks ready for embedding), replacing the earlier
+implementation. That implementation is being torn down because it was
+tuned against one messy HTML source and several of its components — table
+cleaning, chunk boundaries, reference regex — were empirically fitted to
+that source's specific quirks, not derived generically.
 
 **Why this rebuild is necessary now:** the product is becoming a SaaS where
 users upload their own documents. We can no longer personalize the pipeline
@@ -25,9 +24,9 @@ focuses on what we build on top of it.
 
 ## 1. Governing principle: detect, don't assume
 
-The old pipeline knew, in advance, that every input was SEC HTML with no
-real `<th>` markup, no heading signal, footnote-style numeric references,
-and a fixed directory layout. Every one of those "known facts" became a
+The old pipeline knew, in advance, that every input came from one HTML
+source with no real `<th>` markup, no heading signal, footnote-style
+numeric references, and a fixed directory layout. Every one of those "known facts" became a
 hardcoded assumption somewhere in the code. None of them hold for an
 arbitrary user upload.
 
@@ -88,8 +87,8 @@ per-tenant hardcoding.
   built-in Whisper ASR pipeline) under a single implementation. Plain
   text/Markdown get a trivial passthrough implementation — reading the
   bytes *is* the result, no parsing needed.
-- **`doc_id`** comes from the platform (tenant ID + upload ID), not derived
-  from any source-specific metadata like ticker/form/accession.
+- **`doc_id`** comes from the platform (tenant ID + upload ID), never
+  derived from source-specific metadata baked into the file itself.
 - **Failure modes to design for from day one** (none of these existed with
   a fixed, pre-vetted corpus):
   - Corrupted or truncated file
@@ -120,9 +119,9 @@ embedding, plus the raw structured form for verbatim lookup.
 
 **Job:** figure image bytes → text description suitable for embedding.
 
-- **No transcript crutch.** The V4 two-tier design leaned on a lucky
-  property of two specific earnings decks (a hidden accessibility
-  transcript next to each slide). Arbitrary uploads won't have this.
+- **No transcript crutch.** The earlier two-tier design leaned on a lucky
+  property of two specific slide decks (a hidden accessibility transcript
+  next to each slide). Arbitrary uploads won't have this.
   Default becomes the stricter "state every visible number exactly, do not
   infer" prompt — previously the fallback path, now the baseline.
 - **Adopt rolling-context captioning**: feed the VLM a window of nearby
@@ -154,9 +153,10 @@ and resolve them to real, known asset IDs.
 
 **Job:** parsed text + formatted assets → chunks sized right for embedding.
 
-- **Adaptive, not one-size-fits-all.** The V3 asset-boundary +
-  capped-leading-context chunker was built specifically because SEC HTML
-  carries no heading signal Docling can detect — that doesn't generalize.
+- **Adaptive, not one-size-fits-all.** The original asset-boundary +
+  capped-leading-context chunker was built specifically because that one
+  HTML source carried no heading signal Docling could detect — which
+  doesn't generalize.
   Most real documents (PDF, DOCX) do produce real `SectionHeaderItem`
   structure.
 - **Default strategy selection**:
@@ -171,7 +171,7 @@ and resolve them to real, known asset IDs.
 
 ## 4. Cross-cutting concerns (new requirements from being a SaaS)
 
-The SEC-specific pipeline was a synchronous CLI script run once against a
+The original pipeline was a synchronous CLI script run once against a
 fixed local folder. None of the following existed as real requirements
 until the product became "arbitrary users upload arbitrary documents."
 
@@ -206,8 +206,8 @@ ingest one user's document into a shared index.
 
 ### 4.3 Testing strategy must change
 
-A held-out eval on more SEC filings proves nothing about genericity. A
-diverse test corpus is required before any of this can honestly be called
+A held-out eval on more documents from the same single source proves
+nothing about genericity. A diverse test corpus is required before any of this can honestly be called
 "generic": a multi-column PDF, a DOCX report, a PPTX deck with charts, an
 XLSX export, a scanned/OCR PDF, plain text/Markdown, and an audio file.
 
@@ -470,7 +470,7 @@ now that this is a SaaS with real user-uploaded documents:
 
 **Recommendation:** carry V5's plan forward as-is technically, but add a
 data-handling policy as an explicit requirement now — this wasn't a
-consideration when the corpus was four companies' public SEC filings.
+consideration back when the corpus was a handful of public documents.
 
 ### 6.6 Genericity is currently unproven — the test corpus is the actual deliverable
 
@@ -480,8 +480,8 @@ document yet. A concrete corpus, not a hypothetical one, is needed:
 - Multi-column PDF — a freely-licensed arXiv paper is an easy, realistic
   source.
 - DOCX report — author one or use a public template.
-- PPTX deck with real charts — the JPM/TSLA earnings decks already used in
-  V4 are a good fit here; they're already validated real-world data.
+- PPTX deck with real charts — any real deck with charts and speaker
+  notes, so the figure-captioning and transcript paths both get exercised.
 - XLSX export — straightforward to author a sample.
 - Scanned/OCR PDF — a genuinely scanned document, to exercise the OCR path
   specifically (this path is untested currently).
@@ -502,7 +502,7 @@ corpus document," not "parses correctly on the one document I tried."
 
 Build order follows the dependency chain — everything else depends on
 Seam 1, so it goes first. Each phase should ship against real, diverse
-test documents before moving to the next, not just the SEC corpus.
+test documents before moving to the next, not just one source's corpus.
 
 0. **Diverse test corpus** (per 6.6) — assembled *before* any seam is
    coded, so every phase below is validated against real format diversity
