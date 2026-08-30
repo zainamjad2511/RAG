@@ -1,69 +1,72 @@
-import Image from "next/image";
-import styles from "./page.module.css";
+"use client";
+
+import { useRef, useState } from "react";
+import { Sidebar } from "@/components/Sidebar";
+import { ChatView } from "@/components/ChatView";
+import { EmptyState } from "@/components/EmptyState";
+import { DocumentsView } from "@/components/DocumentsView";
+import { MOCK_CONVERSATIONS, MOCK_DOCUMENTS } from "@/lib/mockData";
+
+type View = "chat" | "empty" | "docs";
 
 export default function Home() {
+  const [view, setView] = useState<View>("chat");
+  const [activeConvId, setActiveConvId] = useState<string>(MOCK_CONVERSATIONS[0].id);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const activeConversation = MOCK_CONVERSATIONS.find((c) => c.id === activeConvId) ?? MOCK_CONVERSATIONS[0];
+
+  function handleNewChat() {
+    setView("empty");
+  }
+
+  function handleSelectConversation(id: string) {
+    setActiveConvId(id);
+    setView("chat");
+  }
+
+  function handleSelectDocuments() {
+    setView("docs");
+  }
+
+  function handleUploadClick() {
+    fileInputRef.current?.click();
+  }
+
+  // Phase 2 is the static shell - real submission wires up in Phase 4
+  // (useChatStream) and real upload wires up in Phase 3 (lib/api.ts).
+  function handleChatSubmit(query: string) {
+    console.log("[Phase 4 TODO] send:", query);
+  }
+
   return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className={styles.intro}>
-          <h1>
-            To get started, edit the{" "}
-            <code className={styles.code}>page.tsx</code> file.
-          </h1>
-          <p>
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className={styles.secondary}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+    <div className="app">
+      <Sidebar
+        activeView={view}
+        activeConvId={activeConvId}
+        documentCount={MOCK_DOCUMENTS.length}
+        onNewChat={handleNewChat}
+        onSelectConversation={handleSelectConversation}
+        onSelectDocuments={handleSelectDocuments}
+      />
+      <main className="main">
+        {view === "chat" && (
+          <ChatView
+            conversation={activeConversation}
+            onUploadClick={handleSelectDocuments}
+            onSubmit={handleChatSubmit}
+          />
+        )}
+        {view === "empty" && <EmptyState onSubmit={handleChatSubmit} />}
+        {view === "docs" && <DocumentsView onUploadClick={handleUploadClick} />}
       </main>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".pdf"
+        className="visually-hidden"
+        onChange={() => console.log("[Phase 3 TODO] upload wiring")}
+      />
     </div>
   );
 }

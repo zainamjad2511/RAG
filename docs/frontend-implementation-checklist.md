@@ -9,11 +9,14 @@ One phase at a time, checked off as it lands.
 - [ ] `frontend/.env.local` with `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000`
 
 ## Phase 2 — Static shell (visual parity first)
-- [ ] `globals.css` — tokens (both themes) + component styles ported from `prototype.html`
-- [ ] Google Fonts `<link>`s (Inter, Outfit, JetBrains Mono)
-- [ ] `layout.tsx` — inline pre-paint theme script (no light-flash on load)
-- [ ] `page.tsx` + hardcoded markup for all 3 views (chat / empty / documents)
-- [ ] Side-by-side visual diff against `prototype.html`
+- [x] `globals.css` — tokens (both themes) + component styles ported from `prototype.html`
+- [x] Fonts (Inter, Outfit, JetBrains Mono) — via `next/font/google` self-hosted, not manual `<link>`s (avoids an external request + a Next.js lint warning; same fonts/weights)
+- [x] `layout.tsx` — pre-paint theme script via `next/script` `beforeInteractive` (no light-flash on load)
+- [x] `page.tsx` + view-switching shell for all 3 views (chat / empty / documents), hardcoded mock data (`lib/mockData.ts`, replaced in Phase 3)
+- [x] Placeholder brand mark (`BrandGlyph.tsx`) — pulled forward from Phase 5, needed for shell parity
+- [x] Working theme toggle — pulled forward from Phase 5, needed to check both palettes now
+- [x] `npm run lint` + `npx tsc --noEmit` clean; dev server boots with no console/hydration errors (verified via background server + log inspection)
+- [ ] **Your turn**: open http://localhost:3000 next to `prototype.html` and confirm visual parity (dev server left running)
 
 ## Phase 3 — Read-only data wiring
 - [ ] `lib/types.ts` — TS types for all backend response shapes
@@ -31,9 +34,9 @@ One phase at a time, checked off as it lands.
 - [ ] "New chat" flow + session_id capture from `done` event
 
 ## Phase 5 — Polish
-- [ ] Theme toggle + `localStorage` persistence
+- [x] Theme toggle + `localStorage` persistence *(done in Phase 2 — needed for visual parity checking)*
 - [ ] Last-active session restored on reload via `localStorage`
-- [ ] Placeholder SVG logo mark (orange monogram)
+- [x] Placeholder SVG logo mark *(done in Phase 2 — `components/BrandGlyph.tsx`, swap for a real asset anytime)*
 
 ## Phase 6 — Verification
 - [ ] Real question → live status stages → streamed answer → citations attach
