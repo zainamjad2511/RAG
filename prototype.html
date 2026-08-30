@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Aura</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* ---------- tokens ---------- */
+  /* Enterprise solid & sharp scale. 
+     Dark theme is default. Deep obsidian with high-contrast sharp borders. */
+  :root {
+    --bg: #09090B;
+    --bg-elevated: #18181B;
+    --surface: #27272A;
+    --surface-hover: #3F3F46;
+    --border: #27272A;
+    --border-strong: #3F3F46;
+    --border-hover: #52525B;
+    --text: #FAFAFA;
+    --text-muted: #A1A1AA;
+    --text-faint: #71717A;
+
+    --accent: #EA580C;
+    --accent-hover: #C2410C;
+    --accent-soft: rgba(234, 88, 12, 0.15);
+    --accent-on: #FFFFFF;
+
+    --success: #10B981;
+    --success-soft: rgba(16, 185, 129, 0.15);
+    --warning: #F59E0B;
+    --warning-soft: rgba(245, 158, 11, 0.15);
+    --danger: #EF4444;
+    --danger-soft: rgba(239, 68, 68, 0.15);
+
+    --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.5);
+    --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.5), 0 2px 4px -1px rgba(0, 0, 0, 0.3);
+    --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.5), 0 4px 6px -2px rgba(0, 0, 0, 0.3);
+    
+    --radius-s: 8px;
+    --radius-m: 16px;
+    --radius-l: 24px;
+
+    color-scheme: dark;
+  }
+
+  :root[data-theme="light"] {
+    --bg: #FAFAFA;
+    --bg-elevated: #F4F4F5;
+    --surface: #FFFFFF;
+    --surface-hover: #F4F4F5;
+    --border: #E4E4E7;
+    --border-strong: #D4D4D8;
+    --border-hover: #A1A1AA;
+    --text: #09090B;
+    --text-muted: #52525B;
+    --text-faint: #A1A1AA;
+
+    --accent: #EA580C;
+    --accent-hover: #C2410C;
+    --accent-soft: #FFEDD5;
+    --accent-on: #FFFFFF;
+
+    --success: #059669;
+    --success-soft: #D1FAE5;
+    --warning: #D97706;
+    --warning-soft: #FEF3C7;
+    --danger: #DC2626;
+    --danger-soft: #FEE2E2;
+
+    --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+    --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+    
+    color-scheme: light;
+  }
+
+  /* ---------- base ---------- */
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  ::selection { background: var(--accent-soft); color: var(--accent); }
+  button { font-family: inherit; }
+  .mono { font-family: "JetBrains Mono", monospace; font-variant-numeric: tabular-nums; }
+  .heading { font-family: "Outfit", sans-serif; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+  }
+
+  a { color: inherit; text-decoration: none; }
+  svg { display: block; flex-shrink: 0; }
+
+  /* ---------- app shell ---------- */
+  .app {
+    height: 100vh;
+    display: grid;
+    grid-template-columns: 260px 1fr;
+    min-width: 768px;
+  }
+
+  /* ---------- sidebar ---------- */
+  .sidebar {
+    background: var(--bg-elevated);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 16px 12px;
+    gap: 8px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 8px 16px;
+  }
+  .brand-mark {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand-glyph {
+    width: 24px; height: 24px;
+    border-radius: 4px;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .brand-glyph img { width: 100%; height: 100%; object-fit: cover; }
+  .brand-name {
+    font-family: "Outfit", sans-serif;
+    font-weight: 600;
+    font-size: 18px;
+    letter-spacing: -0.02em;
+  }
+  .icon-btn {
+    width: 28px; height: 28px;
+    border-radius: var(--radius-s);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .icon-btn:hover { background: var(--surface); color: var(--text); border-color: var(--border); }
+  .icon-btn svg { width: 16px; height: 16px; }
+
+  .new-chat-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: var(--radius-s);
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    margin-bottom: 8px;
+    transition: all 0.15s ease;
+    box-shadow: var(--shadow-sm);
+  }
+  .new-chat-btn:hover { background: var(--surface-hover); border-color: var(--border-hover); }
+  .new-chat-btn svg { width: 14px; height: 14px; }
+
+  .nav-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: var(--radius-s);
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    border: 1px solid transparent;
+    background: transparent;
+    width: 100%;
+    text-align: left;
+    transition: all 0.15s ease;
+  }
+  .nav-row:hover { background: var(--surface); color: var(--text); }
+  .nav-row.active { background: var(--accent-soft); color: var(--accent); border-color: rgba(234, 88, 12, 0.2); }
+  .nav-row svg { width: 16px; height: 16px; }
+  .nav-row .count {
+    margin-left: auto;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 11px;
+    color: var(--text-faint);
+  }
+  .nav-row.active .count { color: var(--accent); }
+
+  .sidebar-divider { height: 1px; background: var(--border); margin: 8px 0; }
+
+  .section-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+    padding: 8px 12px 4px;
+  }
+
+  .conv-list { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; flex: 1; min-height: 0; }
+  .conv-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 8px 12px;
+    border-radius: var(--radius-s);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 13px;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: all 0.15s ease;
+  }
+  .conv-item:hover { background: var(--surface); color: var(--text); text-overflow: clip; }
+  .conv-item.active { background: var(--surface); color: var(--text); font-weight: 500; border-color: var(--border); }
+
+  .sidebar-footer {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 8px 4px;
+    border-top: 1px solid var(--border);
+    margin-top: 8px;
+  }
+  .avatar {
+    width: 28px; height: 28px;
+    border-radius: var(--radius-s);
+    background: var(--accent);
+    color: var(--accent-on);
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+  .account-info { min-width: 0; flex: 1; }
+  .account-name { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .account-plan {
+    display: inline-flex;
+    align-items: center;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--accent);
+    margin-top: 2px;
+  }
+
+  /* ---------- main ---------- */
+  .main { display: flex; flex-direction: column; min-width: 0; height: 100vh; background: var(--bg); }
+
+  .main-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 32px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    background: var(--bg);
+  }
+  .conv-title { font-family: "Outfit", sans-serif; font-size: 16px; font-weight: 600; color: var(--text); }
+  .conv-subtitle { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+  .upload-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    border-radius: var(--radius-s);
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    box-shadow: var(--shadow-sm);
+  }
+  .upload-btn:hover { border-color: var(--border-hover); background: var(--surface-hover); }
+  .upload-btn svg { width: 14px; height: 14px; }
+
+  /* ---------- chat thread ---------- */
+  .thread-wrap { flex: 1; overflow-y: auto; min-height: 0; }
+  .thread {
+    max-width: 768px;
+    margin: 0 auto;
+    padding: 32px 32px 64px;
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+  }
+
+  @keyframes slideUpFade { 0% { opacity: 0; transform: translateY(12px); } 100% { opacity: 1; transform: translateY(0); } }
+  .msg-user { display: flex; justify-content: flex-end; animation: slideUpFade 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+  .msg-user .bubble {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-l) var(--radius-l) 6px var(--radius-l);
+    padding: 12px 18px;
+    max-width: 85%;
+    font-size: 14px;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .msg-assistant { display: flex; flex-direction: column; gap: 12px; max-width: 100%; animation: slideUpFade 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+  
+  .status-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-family: "JetBrains Mono", monospace;
+    color: var(--text-muted);
+    min-height: 20px;
+  }
+  .status-line .dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100% { opacity: 0.4; } 50% { opacity: 1; box-shadow: 0 0 6px var(--accent); } }
+  .status-line.done { display: none; }
+
+  .answer-text { font-size: 14.5px; line-height: 1.6; color: var(--text); }
+  .answer-text p { margin: 0 0 12px; }
+  .answer-text p:last-child { margin-bottom: 0; }
+  .answer-text strong { font-weight: 600; color: var(--text); }
+  .cursor {
+    display: inline-block;
+    width: 2px; height: 16px;
+    background: var(--accent);
+    margin-left: 2px;
+    vertical-align: middle;
+    animation: blink 1.2s ease-in-out infinite;
+  }
+  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+
+  .citations {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1), transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .citations.show { opacity: 1; transform: translateY(0); }
+  .citation-chip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px 6px 8px;
+    border-radius: var(--radius-s);
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+    font-size: 12px;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .citation-chip:hover { border-color: var(--border-strong); color: var(--text); background: var(--surface); }
+  .citation-chip .num {
+    display: grid; place-items: center;
+    width: 18px; height: 18px;
+    border-radius: 3px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    font-family: "JetBrains Mono", monospace;
+    font-size: 10px;
+    font-weight: 500;
+  }
+
+  .fallback-note {
+    display: flex;
+    gap: 12px;
+    padding: 16px;
+    border-radius: var(--radius-m);
+    border: 1px solid var(--warning-soft);
+    background: rgba(245, 158, 11, 0.05);
+    color: var(--warning);
+    font-size: 13px;
+    align-items: flex-start;
+  }
+  .fallback-note svg { width: 16px; height: 16px; margin-top: 2px; flex-shrink: 0; }
+
+  /* ---------- empty state ---------- */
+  .empty-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    padding: 32px;
+    text-align: center;
+  }
+  .empty-glyph {
+    width: 56px; height: 56px;
+    border-radius: var(--radius-m);
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    box-shadow: var(--shadow-md);
+    border: 1px solid var(--border);
+  }
+  .empty-glyph img { width: 100%; height: 100%; object-fit: cover; }
+  
+  .empty-heading {
+    font-family: "Outfit", sans-serif;
+    font-weight: 600;
+    font-size: 28px;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+  .empty-sub { color: var(--text-muted); font-size: 14px; margin-top: -16px; }
+  .suggestions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    max-width: 640px;
+    width: 100%;
+    margin-top: 16px;
+  }
+  .suggestion-chip {
+    text-align: left;
+    padding: 16px;
+    border-radius: var(--radius-m);
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+    color: var(--text-muted);
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    box-shadow: var(--shadow-sm);
+  }
+  .suggestion-chip:hover { border-color: var(--accent); background: var(--surface); color: var(--text); box-shadow: var(--shadow-md); }
+
+  /* ---------- composer ---------- */
+  .composer-wrap { padding: 0 32px 32px; flex-shrink: 0; background: var(--bg); }
+  .composer {
+    max-width: 768px;
+    margin: 0 auto;
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    padding: 12px 12px 12px 16px;
+    border-radius: var(--radius-l);
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
+    transition: border-color 0.2s ease;
+  }
+  .composer:focus-within { border-color: var(--accent); }
+  .composer textarea {
+    flex: 1;
+    border: none;
+    outline: none;
+    resize: none;
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.5;
+    max-height: 200px;
+    padding: 6px 0;
+  }
+  .composer textarea::placeholder { color: var(--text-faint); }
+  .send-btn {
+    width: 36px; height: 36px;
+    border-radius: var(--radius-m);
+    border: none;
+    background: var(--accent);
+    color: var(--accent-on);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: all 0.15s ease;
+  }
+  .send-btn:hover { background: var(--accent-hover); }
+  .send-btn:active { transform: scale(0.96); }
+  .send-btn svg { width: 16px; height: 16px; }
+  .send-btn.stop { background: var(--surface-hover); color: var(--text); border: 1px solid var(--border-strong); }
+  .send-btn.stop:hover { border-color: var(--border-hover); }
+  .send-btn.stop svg { width: 12px; height: 12px; }
+  .composer-hint { text-align: center; font-size: 12px; color: var(--text-faint); margin-top: 12px; }
+
+  /* ---------- documents view ---------- */
+  .docs-view { flex: 1; overflow-y: auto; padding: 32px; background: var(--bg); }
+  .docs-wrap { max-width: 960px; margin: 0 auto; }
+
+  .dropzone {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 24px;
+    border-radius: var(--radius-m);
+    border: 1px dashed var(--border-hover);
+    background: var(--bg-elevated);
+    margin-bottom: 32px;
+    transition: border-color 0.2s ease, background 0.2s ease;
+    cursor: pointer;
+  }
+  .dropzone:hover { border-color: var(--accent); background: var(--surface); }
+  .dropzone-icon {
+    width: 40px; height: 40px;
+    border-radius: var(--radius-s);
+    background: var(--surface-hover);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .dropzone-icon svg { width: 20px; height: 20px; }
+  .dropzone-text { font-size: 14px; }
+  .dropzone-text strong { font-weight: 500; color: var(--text); }
+  .dropzone-sub { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+
+  .docs-table { width: 100%; border-collapse: collapse; }
+  .docs-table th {
+    text-align: left;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+    padding: 0 16px 12px;
+    border-bottom: 1px solid var(--border-strong);
+  }
+  .docs-table td {
+    padding: 16px;
+    border-bottom: 1px solid var(--border);
+    font-size: 13.5px;
+    vertical-align: middle;
+  }
+  .docs-table tr:last-child td { border-bottom: none; }
+  .doc-name-cell { display: flex; align-items: center; gap: 12px; }
+  .doc-icon {
+    width: 32px; height: 32px;
+    border-radius: var(--radius-s);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    color: var(--text-muted);
+  }
+  .doc-icon svg { width: 16px; height: 16px; }
+  .doc-name { font-weight: 500; color: var(--text); }
+  .doc-error { font-size: 12px; color: var(--danger); margin-top: 4px; }
+
+  .status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .status-chip.ready { color: var(--text-muted); }
+  .status-chip.ready .dot2 { background: var(--success); }
+  .status-chip.processing { color: var(--text); }
+  .status-chip.processing .dot2 { background: var(--warning); box-shadow: 0 0 6px var(--warning); }
+  .status-chip.failed { color: var(--danger); }
+  .status-chip.failed .dot2 { background: var(--danger); }
+  
+  .doc-icon.pdf { color: var(--danger); background: var(--danger-soft); border-color: rgba(239, 68, 68, 0.2); }
+  .doc-icon.csv { color: var(--success); background: var(--success-soft); border-color: rgba(16, 185, 129, 0.2); }
+  .status-chip .dot2 { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .status-chip.processing .dot2 { animation: pulse 1.2s ease-in-out infinite; }
+
+  .col-meta { color: var(--text-muted); font-size: 13px; }
+
+  /* view visibility */
+  .view { display: none; flex: 1; min-height: 0; flex-direction: column; }
+  .view.active { display: flex; }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">
+        <div class="brand-glyph">
+          <img src="file:///home/zainamjad2511/.gemini/antigravity-ide/brain/d7b5d6aa-7cce-4800-8b40-d1ac45925f1c/aura_logo_orange_1788078313690.jpg" alt="Aura Logo">
+        </div>
+        <span class="brand-name">Aura</span>
+      </div>
+      <button class="icon-btn" id="themeToggle" title="Toggle theme" aria-label="Toggle color theme">
+        <svg id="themeIcon" viewBox="0 0 24 24" fill="none"><path d="M12 3.5V2M12 22V20.5M4.9 4.9L3.9 3.9M20.1 20.1L19.1 19.1M3.5 12H2M22 12H20.5M4.9 19.1L3.9 20.1M20.1 3.9L19.1 4.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="12" r="4.5" stroke="currentColor" stroke-width="1.6"/></svg>
+      </button>
+    </div>
+
+    <button class="new-chat-btn" id="newChatBtn">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M12 5V19M5 12H19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      New chat
+    </button>
+
+    <button class="nav-row" id="docsNavBtn">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M3 7.5C3 6.67 3.67 6 4.5 6H9L11 8.5H19.5C20.33 8.5 21 9.17 21 10V17.5C21 18.33 20.33 19 19.5 19H4.5C3.67 19 3 18.33 3 17.5V7.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      Documents
+      <span class="count">5</span>
+    </button>
+
+    <div class="sidebar-divider"></div>
+
+    <div class="conv-list" id="convList">
+      <div class="section-label">Today</div>
+      <button class="conv-item" data-conv="dental">Dental premium for employee-only coverage</button>
+
+      <div class="section-label" style="margin-top:16px;">Previous 7 days</div>
+      <button class="conv-item" data-conv="401k">401(k) employer matching formula</button>
+      <button class="conv-item" data-conv="remote">Remote work eligibility requirements</button>
+      <button class="conv-item" data-conv="pto">PTO carryover policy for 2026</button>
+      <button class="conv-item" data-conv="acme">Vendor contract renewal terms</button>
+    </div>
+
+    <div class="sidebar-footer">
+      <div class="avatar">RA</div>
+      <div class="account-info">
+        <div class="account-name">rapidsai23@gmail.com</div>
+        <div class="account-plan">ENTERPRISE PLAN</div>
+      </div>
+      <button class="icon-btn" title="Settings" aria-label="Settings">
+        <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="2.7" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l1.7-1.3-1.5-2.6-2 .6a7.6 7.6 0 0 0-2.6-1.5l-.4-2.1H10l-.4 2.1a7.6 7.6 0 0 0-2.6 1.5l-2-.6-1.5 2.6L5.2 10.5a7.6 7.6 0 0 0 0 3L3.5 14.8l1.5 2.6 2-.6a7.6 7.6 0 0 0 2.6 1.5l.4 2.1h4.6l.4-2.1a7.6 7.6 0 0 0 2.6-1.5l2 .6 1.5-2.6-1.7-1.3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <!-- CHAT VIEW -->
+    <section class="view active" id="chatView">
+      <div class="main-header">
+        <div>
+          <div class="conv-title" id="chatTitle">Dental premium for employee-only coverage</div>
+          <div class="conv-subtitle" id="chatSubtitle">4 messages</div>
+        </div>
+        <button class="upload-btn" id="uploadBtnChat">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 4V16M12 4L7 9M12 4L17 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 17V18.5C4 19.33 4.67 20 5.5 20H18.5C19.33 20 20 19.33 20 18.5V17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          Upload Data
+        </button>
+      </div>
+      <div class="thread-wrap"><div class="thread" id="thread"></div></div>
+      <div class="composer-wrap">
+        <div class="composer">
+          <textarea id="composerInput" rows="1" placeholder="Ask Aura about any document in your workspace..."></textarea>
+          <button class="send-btn" id="sendBtn" aria-label="Send">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M12 19V5M12 5L6 11M12 5L18 11" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+        <div class="composer-hint">Aura uses RAG to answer from your documents. Verify details using the citations provided.</div>
+      </div>
+    </section>
+
+    <!-- EMPTY VIEW -->
+    <section class="view" id="emptyView">
+      <div class="empty-state">
+        <div class="empty-glyph">
+          <img src="file:///home/zainamjad2511/.gemini/antigravity-ide/brain/d7b5d6aa-7cce-4800-8b40-d1ac45925f1c/aura_logo_orange_1788078313690.jpg" alt="Aura Logo">
+        </div>
+        <div class="empty-heading">How can Aura assist you?</div>
+        <div class="empty-sub">Query your enterprise knowledge base securely.</div>
+
+      </div>
+      <div class="composer-wrap">
+        <div class="composer">
+          <textarea id="composerInputEmpty" rows="1" placeholder="Ask Aura about any document in your workspace..."></textarea>
+          <button class="send-btn" id="sendBtnEmpty" aria-label="Send">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M12 19V5M12 5L6 11M12 5L18 11" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+        <div class="composer-hint">Aura uses RAG to answer from your documents. Verify details using the citations provided.</div>
+      </div>
+    </section>
+
+    <!-- DOCUMENTS VIEW -->
+    <section class="view" id="docsView">
+      <div class="main-header">
+        <div>
+          <div class="conv-title">Knowledge Base</div>
+          <div class="conv-subtitle">5 indexed documents · 8.2 MB total</div>
+        </div>
+        <button class="upload-btn" id="uploadBtnDocs">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 4V16M12 4L7 9M12 4L17 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 17V18.5C4 19.33 4.67 20 5.5 20H18.5C19.33 20 20 19.33 20 18.5V17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          Upload Data
+        </button>
+      </div>
+      <div class="docs-view">
+        <div class="docs-wrap">
+          <div class="dropzone">
+            <div class="dropzone-icon">
+              <svg viewBox="0 0 24 24" fill="none"><path d="M12 4V16M12 4L7 9M12 4L17 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 17V18.5C4 19.33 4.67 20 5.5 20H18.5C19.33 20 20 19.33 20 18.5V17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            </div>
+            <div>
+              <div class="dropzone-text"><strong>Drag a PDF here</strong>, or click Upload above to index</div>
+              <div class="dropzone-sub">PDF, TXT, CSV supported · max 50 MB per file</div>
+            </div>
+          </div>
+
+          <table class="docs-table">
+            <thead><tr><th>Name</th><th>Status</th><th>Size</th><th>Uploaded</th></tr></thead>
+            <tbody>
+              <tr>
+                <td>
+                  <div class="doc-name-cell">
+                    <div class="doc-icon pdf"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><path d="M216,88v112a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8h96Z" opacity="0.2" fill="currentColor"/><path d="M152,48v48h48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/><path d="M216,88v112a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8h96l72,72Z" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/><line x1="96" y1="136" x2="160" y2="136" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/><line x1="96" y1="168" x2="160" y2="168" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/></svg></div>
+                    <div class="doc-name">Employee Handbook 2026.pdf</div>
+                  </div>
+                </td>
+                <td><span class="status-chip ready"><span class="dot2"></span>Ready</span></td>
+                <td class="mono col-meta">2.4 MB</td>
+                <td class="mono col-meta">Aug 12</td>
+              </tr>
+              <tr>
+                <td>
+                  <div class="doc-name-cell">
+                    <div class="doc-icon pdf"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><path d="M216,88v112a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8h96Z" opacity="0.2" fill="currentColor"/><path d="M152,48v48h48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/><path d="M216,88v112a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8h96l72,72Z" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/><line x1="96" y1="136" x2="160" y2="136" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/><line x1="96" y1="168" x2="160" y2="168" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/></svg></div>
+                    <div class="doc-name">Dental &amp; Vision Benefits Guide.pdf</div>
+                  </div>
+                </td>
+                <td><span class="status-chip ready"><span class="dot2"></span>Ready</span></td>
+                <td class="mono col-meta">1.1 MB</td>
+                <td class="mono col-meta">Aug 12</td>
+              </tr>
+              <tr>
+                <td>
+                  <div class="doc-name-cell">
+                    <div class="doc-icon csv"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><path d="M216,88v112a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8h96Z" opacity="0.2" fill="currentColor"/><path d="M152,48v48h48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/><path d="M216,88v112a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8h96l72,72Z" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/><rect x="88" y="128" width="80" height="48" rx="8" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/><line x1="128" y1="128" x2="128" y2="176" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/><line x1="88" y1="152" x2="168" y2="152" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/></svg></div>
+                    <div class="doc-name">401(k) Plan Summary.csv</div>
+                  </div>
+                </td>
+                <td><span class="status-chip ready"><span class="dot2"></span>Ready</span></td>
+                <td class="mono col-meta">860 KB</td>
+                <td class="mono col-meta">Aug 14</td>
+              </tr>
+              <tr>
+                <td>
+                  <div class="doc-name-cell">
+                    <div class="doc-icon pdf"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><path d="M216,88v112a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8h96Z" opacity="0.2" fill="currentColor"/><path d="M152,48v48h48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/><path d="M216,88v112a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8h96l72,72Z" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/><line x1="96" y1="136" x2="160" y2="136" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/><line x1="96" y1="168" x2="160" y2="168" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/></svg></div>
+                    <div class="doc-name">Remote Work Policy.pdf</div>
+                  </div>
+                </td>
+                <td><span class="status-chip processing"><span class="dot2"></span>Processing</span></td>
+                <td class="mono col-meta">640 KB</td>
+                <td class="mono col-meta">just now</td>
+              </tr>
+              <tr>
+                <td>
+                  <div class="doc-name-cell">
+                    <div class="doc-icon pdf"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><path d="M216,88v112a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8h96Z" opacity="0.2" fill="currentColor"/><path d="M152,48v48h48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/><path d="M216,88v112a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8h96l72,72Z" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/><line x1="96" y1="136" x2="160" y2="136" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/><line x1="96" y1="168" x2="160" y2="168" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/></svg></div>
+                    <div>
+                      <div class="doc-name">Vendor Contract – Acme Supply.pdf</div>
+                      <div class="doc-error">Could not parse PDF (scanned image, no extractable text)</div>
+                    </div>
+                  </div>
+                </td>
+                <td><span class="status-chip failed"><span class="dot2"></span>Failed</span></td>
+                <td class="mono col-meta">3.2 MB</td>
+                <td class="mono col-meta">Aug 15</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+  // ---------- data ----------
+  const QA = {
+    dental: {
+      title: "Dental premium for employee-only coverage",
+      question: "What's the monthly premium for employee-only dental coverage?",
+      answer: "Under the standard PPO dental plan, employee-only coverage costs <strong>$14.60 per month</strong>, fully deducted pre-tax from your paycheck [1]. If you upgrade to the enhanced orthodontia rider, that rises to $21.35/month [2].",
+      citations: [
+        { n: 1, doc: "Dental & Vision Benefits Guide.pdf", page: 4 },
+        { n: 2, doc: "Dental & Vision Benefits Guide.pdf", page: 6 }
+      ]
+    },
+    "401k": {
+      title: "401(k) employer matching formula",
+      question: "How does 401(k) employer matching work?",
+      answer: "The company matches 100% of your contributions up to the first 3% of your salary, then 50% of the next 2% — meaning a full match requires you to contribute at least <strong>5% of salary</strong> [1]. Matching contributions vest immediately [2].",
+      citations: [
+        { n: 1, doc: "401(k) Plan Summary.pdf", page: 2 },
+        { n: 2, doc: "401(k) Plan Summary.pdf", page: 3 }
+      ]
+    },
+    remote: {
+      title: "Remote work eligibility requirements",
+      question: "Am I eligible for remote work?",
+      answer: "Employees are eligible for remote work after completing a <strong>90-day onboarding period</strong>, provided their role is designated remote-eligible by their manager and HR [1]. Fully remote employees must maintain a reliable internet connection and be available during core hours, 10am–3pm in their local time zone [2].",
+      citations: [
+        { n: 1, doc: "Remote Work Policy.pdf", page: 1 },
+        { n: 2, doc: "Remote Work Policy.pdf", page: 3 }
+      ]
+    },
+    pto: {
+      title: "PTO carryover policy for 2026",
+      question: "What's the PTO carryover limit for 2026?",
+      answer: "You can carry over up to <strong>40 hours</strong> of unused PTO into the next calendar year. Anything beyond that is forfeited on January 1st, unless your state requires otherwise [1].",
+      citations: [
+        { n: 1, doc: "PTO Policy 2026.pdf", page: 2 }
+      ]
+    },
+    acme: {
+      title: "Vendor contract renewal terms",
+      question: "Summarize the Acme Supply contract renewal terms.",
+      answer: "I couldn't find enough information to answer that confidently. The uploaded contract appears to be a scanned image with no extractable text, so it isn't searchable yet — try re-uploading a text-based PDF, or ask about a different document.",
+      citations: [],
+      fallback: true
+    }
+  };
+
+  const STEPS = [
+    "Analyzing query intent...",
+    "Retrieving vector embeddings...",
+    "Cross-referencing knowledge base...",
+    "Synthesizing response...",
+    "Finalizing answer..."
+  ];
+  const FALLBACK_STEPS = [
+    "Analyzing query intent...",
+    "Retrieving vector embeddings...",
+    "Cross-referencing knowledge base...",
+    "Evaluating confidence score...",
+    "Insufficient data to synthesize response."
+  ];
+
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // ---------- view switching ----------
+  const views = { chat: document.getElementById("chatView"), empty: document.getElementById("emptyView"), docs: document.getElementById("docsView") };
+  function showView(name) {
+    Object.values(views).forEach(v => v.classList.remove("active"));
+    views[name].classList.add("active");
+  }
+
+  function clearActiveNav() {
+    document.querySelectorAll(".conv-item, #docsNavBtn").forEach(el => el.classList.remove("active"));
+  }
+
+  // ---------- new chat / documents nav ----------
+  document.getElementById("newChatBtn").addEventListener("click", () => {
+    clearActiveNav();
+    showView("empty");
+    document.getElementById("composerInputEmpty").focus();
+  });
+  document.getElementById("docsNavBtn").addEventListener("click", () => {
+    clearActiveNav();
+    document.getElementById("docsNavBtn").classList.add("active");
+    showView("docs");
+  });
+  [document.getElementById("uploadBtnChat"), document.getElementById("uploadBtnDocs")].forEach(btn => {
+    btn.addEventListener("click", () => { clearActiveNav(); document.getElementById("docsNavBtn").classList.add("active"); showView("docs"); });
+  });
+
+  // ---------- static conversation loading ----------
+  const thread = document.getElementById("thread");
+  const chatTitle = document.getElementById("chatTitle");
+  const chatSubtitle = document.getElementById("chatSubtitle");
+
+  function renderStaticMessage(qa) {
+    thread.innerHTML = "";
+    const userMsg = document.createElement("div");
+    userMsg.className = "msg-user";
+    userMsg.innerHTML = `<div class="bubble">${qa.question}</div>`;
+    thread.appendChild(userMsg);
+
+    const asstMsg = document.createElement("div");
+    asstMsg.className = "msg-assistant";
+    let inner = `<div class="answer-text"><p>${qa.answer}</p></div>`;
+    if (qa.citations.length) {
+      inner += `<div class="citations show">${qa.citations.map(c => `<span class="citation-chip"><span class="num">${c.n}</span>${c.doc} · p.${c.page}</span>`).join("")}</div>`;
+    } else if (qa.fallback) {
+      inner = `<div class="fallback-note"><svg viewBox="0 0 24 24" fill="none"><path d="M12 9v4.5M12 16.5h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/></svg><span>${qa.answer}</span></div>`;
+    }
+    asstMsg.innerHTML = inner;
+    thread.appendChild(asstMsg);
+  }
+
+  document.querySelectorAll(".conv-item").forEach(item => {
+    item.addEventListener("click", () => {
+      clearActiveNav();
+      item.classList.add("active");
+      const key = item.dataset.conv;
+      const qa = QA[key];
+      chatTitle.textContent = qa.title;
+      chatSubtitle.textContent = "2 messages";
+      renderStaticMessage(qa);
+      showView("chat");
+    });
+
+    let scrollTimeout, scrollInterval;
+    item.addEventListener("mouseenter", () => {
+      if (item.scrollWidth > item.clientWidth) {
+        scrollTimeout = setTimeout(() => {
+          scrollInterval = setInterval(() => {
+            if (item.scrollLeft < item.scrollWidth - item.clientWidth) {
+              item.scrollLeft += 1;
+            } else {
+              clearInterval(scrollInterval);
+              setTimeout(() => { if (item.matches(':hover')) item.scrollLeft = 0; }, 1000);
+            }
+          }, 20);
+        }, 400);
+      }
+    });
+    item.addEventListener("mouseleave", () => {
+      clearTimeout(scrollTimeout);
+      clearInterval(scrollInterval);
+      item.style.scrollBehavior = 'smooth';
+      item.scrollLeft = 0;
+      setTimeout(() => item.style.scrollBehavior = 'auto', 300);
+    });
+  });
+  // load default conversation
+  document.querySelector('.conv-item[data-conv="dental"]').classList.add("active");
+  renderStaticMessage(QA.dental);
+
+  // ---------- simulated streaming ----------
+  let activeTimers = [];
+  function clearTimers() { activeTimers.forEach(t => clearTimeout(t)); activeTimers = []; }
+  function after(ms, fn) { const t = setTimeout(fn, reducedMotion ? 0 : ms); activeTimers.push(t); return t; }
+
+  function setSending(isSending, which) {
+    const btn = document.getElementById(which === "empty" ? "sendBtnEmpty" : "sendBtn");
+    btn.classList.toggle("stop", isSending);
+    btn.innerHTML = isSending
+      ? '<svg viewBox="0 0 24 24" fill="none"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="none"><path d="M12 19V5M12 5L6 11M12 5L18 11" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+
+  function matchQuestion(text) {
+    const t = text.toLowerCase();
+    if (t.includes("pto") || t.includes("carryover")) return "pto";
+    if (t.includes("401") || t.includes("match")) return "401k";
+    if (t.includes("remote")) return "remote";
+    if (t.includes("acme") || t.includes("vendor") || t.includes("contract")) return "acme";
+    return "pto";
+  }
+
+  function runSimulatedAnswer(qaKey, which) {
+    clearTimers();
+    clearActiveNav();
+    const qa = QA[qaKey];
+    const steps = qa.fallback ? FALLBACK_STEPS : STEPS;
+
+    chatTitle.textContent = qa.title;
+    chatSubtitle.textContent = "2 messages";
+    thread.innerHTML = "";
+    showView("chat");
+    setSending(true, which);
+
+    const userMsg = document.createElement("div");
+    userMsg.className = "msg-user";
+    userMsg.innerHTML = `<div class="bubble">${qa.question}</div>`;
+    thread.appendChild(userMsg);
+
+    const asstMsg = document.createElement("div");
+    asstMsg.className = "msg-assistant";
+    asstMsg.innerHTML = `<div class="status-line"><span class="dot"></span><span class="status-text"></span></div><div class="answer-text"></div><div class="citations"></div>`;
+    thread.appendChild(asstMsg);
+    document.getElementById("thread").scrollTop = 999999;
+
+    const statusText = asstMsg.querySelector(".status-text");
+    const statusLine = asstMsg.querySelector(".status-line");
+    const answerEl = asstMsg.querySelector(".answer-text");
+    const citationsEl = asstMsg.querySelector(".citations");
+
+    let delay = 0;
+    steps.forEach((label, i) => {
+      delay += i === 0 ? 250 : 450;
+      after(delay, () => { statusText.textContent = label; });
+    });
+
+    after(delay + 300, () => {
+      statusLine.classList.add("done");
+      const p = document.createElement("p");
+      answerEl.appendChild(p);
+      const words = qa.answer.split(" ");
+      let i = 0;
+      const cursor = document.createElement("span");
+      cursor.className = "cursor";
+
+      function typeNext() {
+        if (i >= words.length) {
+          cursor.remove();
+          if (qa.citations.length) {
+            citationsEl.innerHTML = qa.citations.map(c => `<span class="citation-chip"><span class="num">${c.n}</span>${c.doc} · p.${c.page}</span>`).join("");
+            requestAnimationFrame(() => citationsEl.classList.add("show"));
+          } else if (qa.fallback) {
+            answerEl.innerHTML = `<div class="fallback-note"><svg viewBox="0 0 24 24" fill="none"><path d="M12 9v4.5M12 16.5h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/></svg><span>${qa.answer}</span></div>`;
+          }
+          setSending(false, which);
+          const key = Object.keys(QA).find(k => QA[k] === qa);
+          const navItem = document.querySelector(`.conv-item[data-conv="${key}"]`);
+          if (navItem) navItem.classList.add("active");
+          return;
+        }
+        p.textContent += (i === 0 ? "" : " ") + words[i];
+        p.appendChild(cursor);
+        i++;
+        document.getElementById("thread").scrollTop = 999999;
+        after(reducedMotion ? 0 : 15 + Math.random() * 25, typeNext);
+      }
+      typeNext();
+    });
+  }
+
+  document.querySelectorAll(".suggestion-chip").forEach(chip => {
+    chip.addEventListener("click", () => runSimulatedAnswer(chip.dataset.qa, "empty"));
+  });
+
+  function wireComposer(inputId, sendId, which) {
+    const input = document.getElementById(inputId);
+    const send = document.getElementById(sendId);
+    input.addEventListener("input", () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 200) + "px"; });
+    function submit() {
+      const val = input.value.trim();
+      if (!val) return;
+      input.value = "";
+      input.style.height = "auto";
+      runSimulatedAnswer(matchQuestion(val), which);
+    }
+    send.addEventListener("click", submit);
+    input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } });
+  }
+  wireComposer("composerInput", "sendBtn", "chat");
+  wireComposer("composerInputEmpty", "sendBtnEmpty", "empty");
+
+  // ---------- theme toggle ----------
+  const root = document.documentElement;
+  const themeIcon = document.getElementById("themeIcon");
+  function systemPrefersDark() { return window.matchMedia("(prefers-color-scheme: dark)").matches; }
+  function currentIsDark() {
+    const explicit = root.getAttribute("data-theme");
+    if (explicit) return explicit === "dark";
+    return systemPrefersDark();
+  }
+  function paintIcon(isDark) {
+    themeIcon.innerHTML = isDark
+      ? '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.8 6.8 0 0 0 10.5 10.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'
+      : '<path d="M12 3.5V2M12 22V20.5M4.9 4.9L3.9 3.9M20.1 20.1L19.1 19.1M3.5 12H2M22 12H20.5M4.9 19.1L3.9 20.1M20.1 3.9L19.1 4.9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="4.5" stroke="currentColor" stroke-width="1.8"/>';
+  }
+  paintIcon(currentIsDark());
+  document.getElementById("themeToggle").addEventListener("click", () => {
+    const next = currentIsDark() ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    paintIcon(next === "dark");
+  });
+</script>
+
+</body>
+</html>
