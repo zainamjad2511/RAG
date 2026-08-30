@@ -1,26 +1,29 @@
 import { BrandGlyph } from "./BrandGlyph";
 import { ThemeToggle } from "./ThemeToggle";
-import { MOCK_CONVERSATIONS } from "@/lib/mockData";
+import { recencyGroup, type RecencyGroup } from "@/lib/dateGroups";
+import type { SessionSummary } from "@/lib/types";
 
 interface SidebarProps {
   activeView: "chat" | "empty" | "docs";
-  activeConvId: string | null;
+  activeSessionId: string | null;
+  sessions: SessionSummary[];
   documentCount: number;
   onNewChat: () => void;
-  onSelectConversation: (id: string) => void;
+  onSelectSession: (id: string) => void;
   onSelectDocuments: () => void;
 }
 
+const GROUP_ORDER: RecencyGroup[] = ["Today", "Previous 7 days", "Older"];
+
 export function Sidebar({
   activeView,
-  activeConvId,
+  activeSessionId,
+  sessions,
   documentCount,
   onNewChat,
-  onSelectConversation,
+  onSelectSession,
   onSelectDocuments,
 }: SidebarProps) {
-  const groups = ["Today", "Previous 7 days"] as const;
-
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -59,21 +62,22 @@ export function Sidebar({
       <div className="sidebar-divider" />
 
       <div className="conv-list">
-        {groups.map((group) => {
-          const items = MOCK_CONVERSATIONS.filter((c) => c.group === group);
+        {sessions.length === 0 && <div className="section-label">No conversations yet</div>}
+        {GROUP_ORDER.map((group) => {
+          const items = sessions.filter((s) => recencyGroup(s.last_message_at) === group);
           if (items.length === 0) return null;
           return (
             <div key={group}>
-              <div className="section-label" style={group === "Previous 7 days" ? { marginTop: 16 } : undefined}>
+              <div className="section-label" style={group !== "Today" ? { marginTop: 16 } : undefined}>
                 {group}
               </div>
-              {items.map((c) => (
+              {items.map((s) => (
                 <button
-                  key={c.id}
-                  className={`conv-item${activeView === "chat" && activeConvId === c.id ? " active" : ""}`}
-                  onClick={() => onSelectConversation(c.id)}
+                  key={s.session_id}
+                  className={`conv-item${activeView === "chat" && activeSessionId === s.session_id ? " active" : ""}`}
+                  onClick={() => onSelectSession(s.session_id)}
                 >
-                  {c.title}
+                  {s.title}
                 </button>
               ))}
             </div>

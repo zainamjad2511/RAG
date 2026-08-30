@@ -550,6 +550,15 @@ svg { display: block; flex-shrink: 0; }
 .doc-name { font-weight: 500; color: var(--text); }
 .doc-error { font-size: 12px; color: var(--danger); margin-top: 4px; }
 
+.banner-error {
+  font-size: 13px;
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-radius: var(--radius-s);
+  padding: 10px 14px;
+  margin-bottom: 16px;
+}
+
 .status-chip {
   display: inline-flex;
   align-items: center;

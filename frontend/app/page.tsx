@@ -5,24 +5,44 @@ import { Sidebar } from "@/components/Sidebar";
 import { ChatView } from "@/components/ChatView";
 import { EmptyState } from "@/components/EmptyState";
 import { DocumentsView } from "@/components/DocumentsView";
-import { MOCK_CONVERSATIONS, MOCK_DOCUMENTS } from "@/lib/mockData";
+import { useSessions } from "@/hooks/useSessions";
+import { useDocuments } from "@/hooks/useDocuments";
+import { getSessionMessages } from "@/lib/api";
+import type { MessageOut } from "@/lib/types";
 
 type View = "chat" | "empty" | "docs";
 
 export default function Home() {
-  const [view, setView] = useState<View>("chat");
-  const [activeConvId, setActiveConvId] = useState<string>(MOCK_CONVERSATIONS[0].id);
+  const [view, setView] = useState<View>("empty");
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [activeMessages, setActiveMessages] = useState<MessageOut[]>([]);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [messagesError, setMessagesError] = useState<string | null>(null);
+
+  const { sessions } = useSessions();
+  const { documents, listError, uploadError, upload } = useDocuments();
+
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const activeConversation = MOCK_CONVERSATIONS.find((c) => c.id === activeConvId) ?? MOCK_CONVERSATIONS[0];
+  const activeSession = sessions.find((s) => s.session_id === activeSessionId);
 
   function handleNewChat() {
+    setActiveSessionId(null);
     setView("empty");
   }
 
-  function handleSelectConversation(id: string) {
-    setActiveConvId(id);
+  async function handleSelectSession(id: string) {
+    setActiveSessionId(id);
     setView("chat");
+    setMessagesLoading(true);
+    setMessagesError(null);
+    try {
+      setActiveMessages(await getSessionMessages(id));
+    } catch (e) {
+      setMessagesError(e instanceof Error ? e.message : "Failed to load conversation");
+    } finally {
+      setMessagesLoading(false);
+    }
   }
 
   function handleSelectDocuments() {
@@ -33,8 +53,16 @@ export default function Home() {
     fileInputRef.current?.click();
   }
 
-  // Phase 2 is the static shell - real submission wires up in Phase 4
-  // (useChatStream) and real upload wires up in Phase 3 (lib/api.ts).
+  async function handleFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // allow re-selecting the same file later
+    if (!file) return;
+    setView("docs");
+    await upload(file);
+  }
+
+  // Real submission wires up in Phase 4 (useChatStream) - this phase is
+  // read-only data (sessions + documents), no /chat calls yet.
   function handleChatSubmit(query: string) {
     console.log("[Phase 4 TODO] send:", query);
   }
@@ -43,29 +71,40 @@ export default function Home() {
     <div className="app">
       <Sidebar
         activeView={view}
-        activeConvId={activeConvId}
-        documentCount={MOCK_DOCUMENTS.length}
+        activeSessionId={activeSessionId}
+        sessions={sessions}
+        documentCount={documents.length}
         onNewChat={handleNewChat}
-        onSelectConversation={handleSelectConversation}
+        onSelectSession={handleSelectSession}
         onSelectDocuments={handleSelectDocuments}
       />
       <main className="main">
         {view === "chat" && (
           <ChatView
-            conversation={activeConversation}
+            title={activeSession?.title ?? "Conversation"}
+            messages={activeMessages}
+            isLoading={messagesLoading}
+            loadError={messagesError}
             onUploadClick={handleSelectDocuments}
             onSubmit={handleChatSubmit}
           />
         )}
         {view === "empty" && <EmptyState onSubmit={handleChatSubmit} />}
-        {view === "docs" && <DocumentsView onUploadClick={handleUploadClick} />}
+        {view === "docs" && (
+          <DocumentsView
+            documents={documents}
+            listError={listError}
+            uploadError={uploadError}
+            onUploadClick={handleUploadClick}
+          />
+        )}
       </main>
       <input
         ref={fileInputRef}
         type="file"
         accept=".pdf"
         className="visually-hidden"
-        onChange={() => console.log("[Phase 3 TODO] upload wiring")}
+        onChange={handleFileSelected}
       />
     </div>
   );

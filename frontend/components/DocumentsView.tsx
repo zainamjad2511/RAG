@@ -1,7 +1,13 @@
 import { MainHeader } from "./MainHeader";
-import { MOCK_DOCUMENTS, type MockDocument } from "@/lib/mockData";
+import type { DocumentSummary, DocumentStatus } from "@/lib/types";
 
-function DocIcon({ type }: { type: MockDocument["type"] }) {
+type DocType = "pdf" | "csv";
+
+function docType(filename: string): DocType {
+  return filename.toLowerCase().endsWith(".csv") ? "csv" : "pdf";
+}
+
+function DocIcon({ type }: { type: DocType }) {
   return (
     <div className={`doc-icon ${type}`}>
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
@@ -90,7 +96,7 @@ function DocIcon({ type }: { type: MockDocument["type"] }) {
   );
 }
 
-function StatusChip({ status }: { status: MockDocument["status"] }) {
+function StatusChip({ status }: { status: DocumentStatus }) {
   const label = status === "ready" ? "Ready" : status === "processing" ? "Processing" : "Failed";
   return (
     <span className={`status-chip ${status}`}>
@@ -100,12 +106,19 @@ function StatusChip({ status }: { status: MockDocument["status"] }) {
   );
 }
 
-export function DocumentsView({ onUploadClick }: { onUploadClick: () => void }) {
+interface DocumentsViewProps {
+  documents: DocumentSummary[];
+  listError: string | null;
+  uploadError: string | null;
+  onUploadClick: () => void;
+}
+
+export function DocumentsView({ documents, listError, uploadError, onUploadClick }: DocumentsViewProps) {
   return (
     <>
       <MainHeader
         title="Knowledge Base"
-        subtitle={`${MOCK_DOCUMENTS.length} indexed documents · 8.2 MB total`}
+        subtitle={`${documents.length} indexed document${documents.length === 1 ? "" : "s"}`}
         onUploadClick={onUploadClick}
       />
       <div className="docs-view">
@@ -130,29 +143,30 @@ export function DocumentsView({ onUploadClick }: { onUploadClick: () => void }) 
             </div>
             <div>
               <div className="dropzone-text">
-                <strong>Drag a PDF here</strong>, or click Upload above to index
+                <strong>Click to upload a PDF</strong> to index
               </div>
-              <div className="dropzone-sub">PDF, TXT, CSV supported · max 50 MB per file</div>
+              <div className="dropzone-sub">PDF only</div>
             </div>
           </button>
+
+          {uploadError && <div className="banner-error">{uploadError}</div>}
+          {listError && <div className="banner-error">{listError}</div>}
 
           <table className="docs-table">
             <thead>
               <tr>
                 <th>Name</th>
                 <th>Status</th>
-                <th>Size</th>
-                <th>Uploaded</th>
               </tr>
             </thead>
             <tbody>
-              {MOCK_DOCUMENTS.map((doc) => (
-                <tr key={doc.name}>
+              {documents.map((doc) => (
+                <tr key={doc.doc_id}>
                   <td>
                     <div className="doc-name-cell">
-                      <DocIcon type={doc.type} />
+                      <DocIcon type={docType(doc.filename)} />
                       <div>
-                        <div className="doc-name">{doc.name}</div>
+                        <div className="doc-name">{doc.filename}</div>
                         {doc.error && <div className="doc-error">{doc.error}</div>}
                       </div>
                     </div>
@@ -160,8 +174,6 @@ export function DocumentsView({ onUploadClick }: { onUploadClick: () => void }) 
                   <td>
                     <StatusChip status={doc.status} />
                   </td>
-                  <td className="mono col-meta">{doc.size}</td>
-                  <td className="mono col-meta">{doc.uploaded}</td>
                 </tr>
               ))}
             </tbody>

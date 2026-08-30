@@ -7,19 +7,24 @@ interface AssistantMessageProps {
   status?: string;
   /** Accumulated answer text (markdown). Undefined until the first delta arrives. */
   answer?: string;
-  citations: Citation[];
+  /**
+   * Undefined means "unknown" - e.g. history loaded from GET /sessions/{id},
+   * which only persists role/content (see MessageOut in app/api/sessions.py),
+   * never the resolved citations array. Only a *live* completed turn (the
+   * /chat `done` event) has a real citations array, even when it's empty -
+   * that's the only case the fallback note below should render for.
+   */
+  citations?: Citation[];
   /** True while more deltas are still expected - shows the blinking cursor. */
   streaming?: boolean;
 }
 
 // Citations resolve from the graph's own retrieval, never guessed by the
 // frontend - see _resolve_citations in app/graph/nodes/generator.py. An
-// empty citations array on a finished answer means the graph declined to
-// answer (the fallback path), so that's the signal used here rather than a
-// separate flag - matches AssistantMessage's job of rendering exactly what
-// /chat's `done` event contains, no client-side guessing.
+// empty (but known) citations array on a finished answer means the graph
+// declined to answer (the fallback path).
 export function AssistantMessage({ status, answer, citations, streaming }: AssistantMessageProps) {
-  const isFallback = answer !== undefined && !streaming && citations.length === 0;
+  const isFallback = answer !== undefined && !streaming && citations !== undefined && citations.length === 0;
 
   return (
     <div className="msg-assistant">
@@ -42,7 +47,7 @@ export function AssistantMessage({ status, answer, citations, streaming }: Assis
         </div>
       )}
 
-      {citations.length > 0 && (
+      {citations && citations.length > 0 && (
         <div className="citations">
           {citations.map((c) => (
             <CitationChip key={`${c.doc}-${c.page}`} {...c} />

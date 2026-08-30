@@ -33,7 +33,16 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${outfit.variable} ${jetbrainsMono.variable}`}>
+    <html
+      lang="en"
+      className={`${inter.variable} ${outfit.variable} ${jetbrainsMono.variable}`}
+      // The pre-paint script below sets data-theme on this element from
+      // localStorage before React hydrates - the server can never know
+      // that value, so this attribute legitimately differs between server
+      // and client render. Scoped to this one element/attribute only, not
+      // a blanket suppression.
+      suppressHydrationWarning
+    >
       <body>
         <Script id="theme-init" strategy="beforeInteractive" dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         {children}

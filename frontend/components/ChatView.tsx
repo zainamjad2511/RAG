@@ -5,24 +5,44 @@ import { MainHeader } from "./MainHeader";
 import { Composer } from "./Composer";
 import { MessageBubble } from "./MessageBubble";
 import { AssistantMessage } from "./AssistantMessage";
-import type { MockConversation } from "@/lib/mockData";
+import { StatusLine } from "./StatusLine";
+import type { MessageOut } from "@/lib/types";
 
 interface ChatViewProps {
-  conversation: MockConversation;
+  title: string;
+  messages: MessageOut[];
+  isLoading: boolean;
+  loadError: string | null;
   onUploadClick: () => void;
   onSubmit: (query: string) => void;
 }
 
-export function ChatView({ conversation, onUploadClick, onSubmit }: ChatViewProps) {
+export function ChatView({ title, messages, isLoading, loadError, onUploadClick, onSubmit }: ChatViewProps) {
   const [value, setValue] = useState("");
 
   return (
     <>
-      <MainHeader title={conversation.title} subtitle="2 messages" onUploadClick={onUploadClick} />
+      <MainHeader
+        title={title}
+        subtitle={`${messages.length} message${messages.length === 1 ? "" : "s"}`}
+        onUploadClick={onUploadClick}
+      />
       <div className="thread-wrap">
         <div className="thread">
-          <MessageBubble content={conversation.question} />
-          <AssistantMessage answer={conversation.answer} citations={conversation.citations} />
+          {isLoading && <StatusLine label="Loading conversation..." />}
+          {loadError && <div className="banner-error">{loadError}</div>}
+          {!isLoading &&
+            !loadError &&
+            messages.map((m, i) =>
+              m.role === "user" ? (
+                <MessageBubble key={i} content={m.content} />
+              ) : (
+                // No persisted citations for history - see AssistantMessage's
+                // citations prop doc. Rendered as plain answer text, no
+                // fallback-note guessing, no citation chips.
+                <AssistantMessage key={i} answer={m.content} />
+              )
+            )}
         </div>
       </div>
       <Composer
