@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import { Sidebar } from "@/components/Sidebar";
 import { ChatView } from "@/components/ChatView";
 import { EmptyState } from "@/components/EmptyState";
@@ -25,6 +25,29 @@ export default function Home() {
   const { isStreaming, streamError, streamingMessage, ask, stop } = useChatStream();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Restore last session on mount
+  useEffect(() => {
+    const saved = localStorage.getItem("aura_last_session");
+    if (saved) {
+      setActiveSessionId(saved);
+      setView("chat");
+      setMessagesLoading(true);
+      getSessionMessages(saved)
+        .then(msgs => setActiveMessages(msgs))
+        .catch(e => setMessagesError(e instanceof Error ? e.message : "Failed to load"))
+        .finally(() => setMessagesLoading(false));
+    }
+  }, []);
+
+  // Sync session to localStorage
+  useEffect(() => {
+    if (activeSessionId) {
+      localStorage.setItem("aura_last_session", activeSessionId);
+    } else {
+      localStorage.removeItem("aura_last_session");
+    }
+  }, [activeSessionId]);
 
   const activeSession = sessions.find((s) => s.session_id === activeSessionId);
 

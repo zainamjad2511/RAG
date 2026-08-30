@@ -42,7 +42,7 @@ One phase at a time, checked off as it lands.
 
 ## Phase 5 — Polish
 - [x] Theme toggle + `localStorage` persistence *(done in Phase 2 — needed for visual parity checking)*
-- [ ] Last-active session restored on reload via `localStorage`
+- [x] Last-active session restored on reload via `localStorage`
 - [x] Placeholder SVG logo mark *(done in Phase 2 — `components/BrandGlyph.tsx`, swap for a real asset anytime)*
 
 ## Phase 6 — Verification
