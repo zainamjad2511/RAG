@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { MainHeader } from "./MainHeader";
 import { Composer } from "./Composer";
 import { MessageBubble } from "./MessageBubble";
 import { AssistantMessage } from "./AssistantMessage";
 import { StatusLine } from "./StatusLine";
 import type { MessageOut } from "@/lib/types";
+import type { StreamMessage } from "@/hooks/useChatStream";
 
 interface ChatViewProps {
   title: string;
@@ -15,10 +16,22 @@ interface ChatViewProps {
   loadError: string | null;
   onUploadClick: () => void;
   onSubmit: (query: string) => void;
+  isStreaming?: boolean;
+  streamMessage?: StreamMessage | null;
+  streamError?: string | null;
+  onStop?: () => void;
 }
 
-export function ChatView({ title, messages, isLoading, loadError, onUploadClick, onSubmit }: ChatViewProps) {
+export function ChatView({ title, messages, isLoading, loadError, onUploadClick, onSubmit, isStreaming, streamMessage, streamError, onStop }: ChatViewProps) {
   const [value, setValue] = useState("");
+  const threadRef = useRef<HTMLDivElement>(null);
+
+  // Auto-scroll to bottom when messages or stream changes
+  useEffect(() => {
+    if (threadRef.current) {
+      threadRef.current.scrollTop = threadRef.current.scrollHeight;
+    }
+  }, [messages, streamMessage]);
 
   return (
     <>
@@ -28,7 +41,7 @@ export function ChatView({ title, messages, isLoading, loadError, onUploadClick,
         onUploadClick={onUploadClick}
       />
       <div className="thread-wrap">
-        <div className="thread">
+        <div className="thread" ref={threadRef}>
           {isLoading && <StatusLine label="Loading conversation..." />}
           {loadError && <div className="banner-error">{loadError}</div>}
           {!isLoading &&
@@ -37,12 +50,18 @@ export function ChatView({ title, messages, isLoading, loadError, onUploadClick,
               m.role === "user" ? (
                 <MessageBubble key={i} content={m.content} />
               ) : (
-                // No persisted citations for history - see AssistantMessage's
-                // citations prop doc. Rendered as plain answer text, no
-                // fallback-note guessing, no citation chips.
                 <AssistantMessage key={i} answer={m.content} />
               )
             )}
+          {streamMessage && (
+             <AssistantMessage 
+               status={streamMessage.status}
+               answer={streamMessage.answer}
+               citations={streamMessage.citations}
+               streaming={streamMessage.streaming}
+             />
+          )}
+          {streamError && <div className="banner-error">{streamError}</div>}
         </div>
       </div>
       <Composer
@@ -52,7 +71,8 @@ export function ChatView({ title, messages, isLoading, loadError, onUploadClick,
           onSubmit(value);
           setValue("");
         }}
-        isSending={false}
+        isSending={isStreaming ?? false}
+        onStop={onStop}
         hint="Aura uses RAG to answer from your documents. Verify details using the citations provided."
       />
     </>

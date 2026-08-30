@@ -19,19 +19,26 @@ One phase at a time, checked off as it lands.
 - [ ] **Your turn**: open http://localhost:3000 next to `prototype.html` and confirm visual parity (dev server left running)
 
 ## Phase 3 — Read-only data wiring
-- [ ] `lib/types.ts` — TS types for all backend response shapes
-- [ ] `lib/api.ts` — `listSessions`, `getSessionMessages`, `deleteSession`, `listDocuments`, `uploadDocument`
-- [ ] `Sidebar` renders real sessions from `GET /sessions`
-- [ ] `DocumentsView` renders real docs from `GET /documents`, polls while any `processing`
-- [ ] Upload wired to `POST /documents`
+- [x] `lib/types.ts` — TS types for all backend response shapes
+- [x] `lib/api.ts` — `listSessions`, `getSessionMessages`, `deleteSession` (not called yet — no delete UI built), `listDocuments`, `uploadDocument`
+- [x] `hooks/useSessions.ts`, `hooks/useDocuments.ts` — fetch-on-mount + error state; documents hook also polls every 3s while anything is `processing`
+- [x] `Sidebar` renders real sessions from `GET /sessions`, grouped by recency (`lib/dateGroups.ts`)
+- [x] `ChatView` rewritten to render a real multi-turn message list (was a single mock Q&A pair) — clicking a session fetches `GET /sessions/{id}` and shows its history
+- [x] Fixed a real bug in `AssistantMessage`: citations must be `undefined` (unknown) for loaded history vs. an empty array (a genuine decline) — history has no persisted citations, so treating `[]` as "declined" would've mislabeled every historical answer as a fallback
+- [x] `DocumentsView` renders real docs from `GET /documents`; dropped the Size/Uploaded columns and CSV messaging from the prototype since the backend doesn't return those fields and is PDF-only
+- [x] Upload wired to `POST /documents`, errors surfaced inline (413 size limit, 400 non-PDF)
+- [x] Verified against the live backend: started it, confirmed `GET /sessions`/`GET /documents` responses match the TS types field-for-field (5 real sessions, 2 real documents returned)
+- [x] `npm run lint` + `npx tsc --noEmit` clean
+- [x] Found and fixed a second real hydration bug along the way: the pre-paint theme script sets `data-theme` on `<html>` from `localStorage`, which the server can't know — needs `suppressHydrationWarning` on that element specifically (the documented pattern for this exact case)
+- [ ] **Not verified**: actual in-browser interaction (clicking a session, uploading a file) — no browser automation tool available this session; please click through it yourself
 
 ## Phase 4 — Streaming chat
-- [ ] `hooks/useChatStream.ts` — fetch + ReadableStream SSE parsing + `AbortController`
-- [ ] `Composer` (shared between `ChatView` and `EmptyState`)
-- [ ] `AssistantMessage` — status line → markdown answer → citation chips / fallback note
-- [ ] `StatusLine` + `STAGE_COPY` map (all 8 backend stages)
-- [ ] Stop button wired to abort
-- [ ] "New chat" flow + session_id capture from `done` event
+- [x] `hooks/useChatStream.ts` — fetch + ReadableStream SSE parsing + `AbortController`
+- [x] `Composer` (shared between `ChatView` and `EmptyState`)
+- [x] `AssistantMessage` — status line → markdown answer → citation chips / fallback note
+- [x] `StatusLine` + `STAGE_COPY` map (all 8 backend stages)
+- [x] Stop button wired to abort
+- [x] "New chat" flow + session_id capture from `done` event
 
 ## Phase 5 — Polish
 - [x] Theme toggle + `localStorage` persistence *(done in Phase 2 — needed for visual parity checking)*

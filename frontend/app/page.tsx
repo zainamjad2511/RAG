@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { DocumentsView } from "@/components/DocumentsView";
 import { useSessions } from "@/hooks/useSessions";
 import { useDocuments } from "@/hooks/useDocuments";
+import { useChatStream } from "@/hooks/useChatStream";
 import { getSessionMessages } from "@/lib/api";
 import type { MessageOut } from "@/lib/types";
 
@@ -19,8 +20,9 @@ export default function Home() {
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [messagesError, setMessagesError] = useState<string | null>(null);
 
-  const { sessions } = useSessions();
+  const { sessions, refresh: refreshSessions } = useSessions();
   const { documents, listError, uploadError, upload } = useDocuments();
+  const { isStreaming, streamError, streamingMessage, ask, stop } = useChatStream();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -32,6 +34,7 @@ export default function Home() {
   }
 
   async function handleSelectSession(id: string) {
+    if (isStreaming) stop(); // Interrupt any active stream before switching
     setActiveSessionId(id);
     setView("chat");
     setMessagesLoading(true);
@@ -61,10 +64,26 @@ export default function Home() {
     await upload(file);
   }
 
-  // Real submission wires up in Phase 4 (useChatStream) - this phase is
-  // read-only data (sessions + documents), no /chat calls yet.
   function handleChatSubmit(query: string) {
-    console.log("[Phase 4 TODO] send:", query);
+    if (view === "empty") {
+      setView("chat");
+      setActiveMessages([]);
+    }
+    
+    // Instantly append user's query to active messages so it renders
+    setActiveMessages(prev => [...prev, { role: "user", content: query }]);
+
+    ask(query, activeSessionId || undefined, (newSessionId) => {
+      refreshSessions();
+      if (!activeSessionId) {
+        setActiveSessionId(newSessionId);
+      }
+      
+      // On completely done, we fetch the latest message history to lock it in
+      // or we could just append the assistant's message. Fetching is safer
+      // for exact parity with the backend representation.
+      getSessionMessages(newSessionId).then(msgs => setActiveMessages(msgs)).catch(console.error);
+    });
   }
 
   return (
@@ -87,6 +106,10 @@ export default function Home() {
             loadError={messagesError}
             onUploadClick={handleSelectDocuments}
             onSubmit={handleChatSubmit}
+            isStreaming={isStreaming}
+            streamMessage={streamingMessage}
+            streamError={streamError}
+            onStop={stop}
           />
         )}
         {view === "empty" && <EmptyState onSubmit={handleChatSubmit} />}

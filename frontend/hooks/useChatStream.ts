@@ -1,0 +1,118 @@
+import { useState, useRef, useCallback } from "react";
+import type { Citation } from "../components/CitationChip";
+
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+
+export interface StreamMessage {
+  status?: string;
+  answer?: string;
+  citations?: Citation[];
+  streaming?: boolean;
+}
+
+export function useChatStream() {
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const [streamingMessage, setStreamingMessage] = useState<StreamMessage | null>(null);
+  
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  const ask = useCallback(async (query: string, sessionId?: string, onDone?: (newSessionId: string) => void) => {
+    setIsStreaming(true);
+    setStreamError(null);
+    setStreamingMessage({ streaming: true });
+    
+    abortControllerRef.current = new AbortController();
+    const { signal } = abortControllerRef.current;
+
+    try {
+      const res = await fetch(`${API_BASE}/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query, session_id: sessionId }),
+        signal,
+      });
+
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.detail || `${res.status} ${res.statusText}`);
+      }
+
+      const reader = res.body?.getReader();
+      if (!reader) throw new Error("No response body");
+      
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        
+        buffer += decoder.decode(value, { stream: true });
+        
+        let boundary = buffer.indexOf("\n\n");
+        while (boundary !== -1) {
+          const chunk = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          
+          if (chunk.startsWith("event: ")) {
+            const nlIndex = chunk.indexOf("\n");
+            if (nlIndex !== -1) {
+              const eventType = chunk.slice(7, nlIndex).trim();
+              if (chunk.slice(nlIndex + 1).startsWith("data: ")) {
+                const eventData = chunk.slice(nlIndex + 1 + 6).trim();
+                
+                if (eventType === "status") {
+                const data = JSON.parse(eventData);
+                setStreamingMessage(prev => ({ ...prev, status: data.label, streaming: true }));
+              } else if (eventType === "delta") {
+                const data = JSON.parse(eventData);
+                setStreamingMessage(prev => ({ 
+                  ...prev, 
+                  answer: (prev?.answer || "") + data.text, 
+                  streaming: true 
+                }));
+              } else if (eventType === "done") {
+                const data = JSON.parse(eventData);
+                const citationsWithNum = data.citations.map((c: { doc_title?: string; source_filename?: string; page_no?: number }, i: number) => ({
+                  n: i + 1,
+                  doc: c.doc_title || c.source_filename,
+                  page: c.page_no,
+                }));
+
+                setStreamingMessage(prev => ({ 
+                  ...prev, 
+                  answer: data.answer, 
+                  citations: citationsWithNum, 
+                  streaming: false 
+                }));
+                if (onDone) onDone(data.session_id);
+              } else if (eventType === "error") {
+                const data = JSON.parse(eventData);
+                throw new Error(data.message);
+              }
+            }
+          }
+          }
+          boundary = buffer.indexOf("\n\n");
+        }
+      }
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === "AbortError") {
+        setStreamingMessage(prev => ({ ...prev, streaming: false }));
+      } else {
+        setStreamError(err instanceof Error ? err.message : "Failed to fetch response");
+        setStreamingMessage(null);
+      }
+    } finally {
+      setIsStreaming(false);
+      abortControllerRef.current = null;
+    }
+  }, []);
+
+  const stop = useCallback(() => {
+    abortControllerRef.current?.abort();
+  }, []);
+
+  return { isStreaming, streamError, streamingMessage, ask, stop };
+}
