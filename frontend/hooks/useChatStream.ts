@@ -114,5 +114,17 @@ export function useChatStream() {
     abortControllerRef.current?.abort();
   }, []);
 
-  return { isStreaming, streamError, streamingMessage, ask, stop };
+  // Clears the in-flight/just-finished turn. Needed in two places: right
+  // after a completed turn's answer has been folded into the persisted
+  // message list (getSessionMessages refetch) - otherwise it renders a
+  // second time here, on top of its own now-persisted copy - and when
+  // navigating away (new chat / switching sessions) mid-stream or with a
+  // finished-but-uncleared turn still sitting in state, which would
+  // otherwise bleed a phantom message into whatever session is opened next.
+  const reset = useCallback(() => {
+    setStreamingMessage(null);
+    setStreamError(null);
+  }, []);
+
+  return { isStreaming, streamError, streamingMessage, ask, stop, reset };
 }

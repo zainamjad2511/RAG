@@ -4,9 +4,9 @@ Tracks the Next.js build of `prototype.html` ("Aura") against the plan.
 One phase at a time, checked off as it lands.
 
 ## Phase 1 — Scaffold
-- [ ] `npx create-next-app@latest frontend --typescript --app --no-tailwind --eslint`
-- [ ] Add `react-markdown`
-- [ ] `frontend/.env.local` with `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000`
+- [x] `npx create-next-app@latest frontend --typescript --app --no-tailwind --eslint`
+- [x] Add `react-markdown`
+- [x] `frontend/.env.local` with `NEXT_PUBLIC_API_BASE_URL` (currently `:8010` — this sandbox has an unrelated service squatting on 8000, see Phase 3 note)
 
 ## Phase 2 — Static shell (visual parity first)
 - [x] `globals.css` — tokens (both themes) + component styles ported from `prototype.html`
@@ -33,17 +33,22 @@ One phase at a time, checked off as it lands.
 - [ ] **Not verified**: actual in-browser interaction (clicking a session, uploading a file) — no browser automation tool available this session; please click through it yourself
 
 ## Phase 4 — Streaming chat
-- [x] `hooks/useChatStream.ts` — fetch + ReadableStream SSE parsing + `AbortController`
-- [x] `Composer` (shared between `ChatView` and `EmptyState`)
-- [x] `AssistantMessage` — status line → markdown answer → citation chips / fallback note
-- [x] `StatusLine` + `STAGE_COPY` map (all 8 backend stages)
-- [x] Stop button wired to abort
-- [x] "New chat" flow + session_id capture from `done` event
+*Built independently (commits `5e89b93`, `769c2366`), reviewed and fixed here rather than built from scratch.*
+- [x] `hooks/useChatStream.ts` — fetch + ReadableStream SSE parsing + `AbortController`; parsing verified against a live `curl -N /chat` response, matches `chat.py`'s exact `event:\ndata:\n\n` framing
+- [x] `Composer` (shared between `ChatView` and `EmptyState`) — unchanged from Phase 2
+- [x] `AssistantMessage` — status line → markdown answer → citation chips / fallback note; respects the Phase 3 `citations: undefined` (history) vs `[]` (live decline) distinction correctly
+- [x] `StatusLine`, real backend stage labels shown live (no separate `STAGE_COPY` map was built — the plan's original idea; what shipped instead just renders the backend's own `label` verbatim, which is simpler and fine)
+- [x] Stop button wired to `AbortController.abort()`
+- [x] "New chat" flow + `session_id` capture from the `done` event
+- [x] **Found and fixed a real bug**: `streamingMessage` was never cleared after a turn completed, so the just-finished answer rendered twice (once from the refreshed persisted history, once from the still-populated stream state) — and would bleed into whatever session you opened next, since switching sessions didn't clear it either. Added `reset()` to the hook, called on new-chat, session-switch, and right after a completed turn's history refetch lands.
+- [ ] Minor, not fixed (flagged for your call): citation chip numbers are reassigned by array position (`i+1`) rather than the backend's original citation index — if the model ever cites out of order (e.g. only `[2]`, never `[1]`), the chip number won't match the inline bracket in the answer text.
 
 ## Phase 5 — Polish
-- [x] Theme toggle + `localStorage` persistence *(done in Phase 2 — needed for visual parity checking)*
-- [x] Last-active session restored on reload via `localStorage`
-- [x] Placeholder SVG logo mark *(done in Phase 2 — `components/BrandGlyph.tsx`, swap for a real asset anytime)*
+- [x] Theme toggle + `localStorage` persistence *(done in Phase 2)*
+- [x] Last-active session restored on reload via `localStorage` *(commit `769c2366`)*
+- [x] Real logo asset (`public/logo.jpg`) wired into `BrandGlyph.tsx` via `next/image` `fill`
+- [x] **Found and fixed a real bug**: the `<img>` swap had no sizing — a 1024×1024 image with no CSS would've rendered clipped to a meaningless fragment inside the 24–56px badge. Switched to `next/image` with `fill` (needs `position: relative` on the container, added to `.brand-glyph`/`.empty-glyph`) — also clears the plain-`<img>` Next.js lint warning properly instead of suppressing it.
+- [ ] **Design call for you**: `logo.jpg` is a full lockup (icon + "AURA AI SAAS" wordmark + tagline), not an icon-only glyph. Correctly sized, it still squeezes the whole lockup into a 24–56px circle — legible-ish but busy. A cropped icon-only version would read much better at that size; the full lockup would look better used larger somewhere (e.g. a future landing/login page).
 
 ## Phase 6 — Verification
 - [ ] Real question → live status stages → streamed answer → citations attach

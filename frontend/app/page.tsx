@@ -22,14 +22,17 @@ export default function Home() {
 
   const { sessions, refresh: refreshSessions } = useSessions();
   const { documents, listError, uploadError, upload } = useDocuments();
-  const { isStreaming, streamError, streamingMessage, ask, stop } = useChatStream();
+  const { isStreaming, streamError, streamingMessage, ask, stop, reset: resetStream } = useChatStream();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Restore last session on mount
+  // Restore last session on mount - reading localStorage and fetching its
+  // history is the textbook effect use case (synchronizing with an
+  // external system), same as useSessions/useDocuments's fetch-on-mount.
   useEffect(() => {
     const saved = localStorage.getItem("aura_last_session");
     if (saved) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setActiveSessionId(saved);
       setView("chat");
       setMessagesLoading(true);
@@ -52,12 +55,15 @@ export default function Home() {
   const activeSession = sessions.find((s) => s.session_id === activeSessionId);
 
   function handleNewChat() {
+    if (isStreaming) stop();
+    resetStream();
     setActiveSessionId(null);
     setView("empty");
   }
 
   async function handleSelectSession(id: string) {
     if (isStreaming) stop(); // Interrupt any active stream before switching
+    resetStream(); // otherwise a just-finished (or aborted) turn from the previous session bleeds into this one
     setActiveSessionId(id);
     setView("chat");
     setMessagesLoading(true);
@@ -105,7 +111,14 @@ export default function Home() {
       // On completely done, we fetch the latest message history to lock it in
       // or we could just append the assistant's message. Fetching is safer
       // for exact parity with the backend representation.
-      getSessionMessages(newSessionId).then(msgs => setActiveMessages(msgs)).catch(console.error);
+      getSessionMessages(newSessionId)
+        .then(msgs => {
+          setActiveMessages(msgs);
+          // The just-finished turn is now the persisted copy above - clear
+          // the streaming one so it doesn't render a second time underneath it.
+          resetStream();
+        })
+        .catch(console.error);
     });
   }
 

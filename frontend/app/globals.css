@@ -120,6 +120,7 @@ svg { display: block; flex-shrink: 0; }
   gap: 10px;
 }
 .brand-glyph {
+  position: relative;
   width: 24px; height: 24px;
   border-radius: 4px;
   overflow: hidden;
@@ -409,6 +410,7 @@ svg { display: block; flex-shrink: 0; }
   text-align: center;
 }
 .empty-glyph {
+  position: relative;
   width: 56px; height: 56px;
   border-radius: var(--radius-m);
   overflow: hidden;
