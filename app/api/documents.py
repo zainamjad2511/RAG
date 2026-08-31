@@ -93,7 +93,12 @@ async def upload_document(file: UploadFile, background_tasks: BackgroundTasks):
     if not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
 
-    filename = file.filename
+    chunk = await file.read(5)
+    if not chunk.startswith(b"%PDF-"):
+        raise HTTPException(status_code=400, detail="File is not a valid PDF document.")
+    await file.seek(0)
+
+    filename = Path(file.filename).name
     stem = Path(filename).stem
     # Slug for readability in logs/paths, uuid4 suffix for actual uniqueness -
     # two documents both named "handbook.pdf" must still get distinct ids.

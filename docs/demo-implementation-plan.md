@@ -432,31 +432,96 @@ system whose main risk is confident wrong numbers.
 
 Full detail already lives in
 [multimodal-ingestion-architecture.md](multimodal-ingestion-architecture.md)
-— this is just the checkbox view for tracking, pointing back to the
-relevant section.
+for the items that reference a §-section — this doc stays the "what to
+actually do, in what order" tracker. Reorganized into phases (2026-08-31)
+so unrelated work doesn't sit in one flat list; check items off in place as
+they're completed, same as Track 1 above.
 
-- [ ] Format coverage beyond PDF: DOCX, PPTX, XLSX, HTML, images, audio (Seam 1)
-- [ ] Diverse test corpus assembled + validated (§6.6)
-- [ ] `TableFormatter` structure-confidence default + heuristic fallback (Seam 2)
-- [ ] Figure captioning without transcript crutch, rolling-context enrichment (Seam 3)
-- [ ] Reference-linking pattern set generalized beyond this demo's data (Seam 4)
+**Already done, discovered while auditing this list against the current
+code** (were sitting unchecked below, or weren't tracked here at all):
+- [x] Fix Orchestrator RAG-skip vulnerability — prompt rewritten as two
+      separate judgments (is this a real question at all vs. does it need
+      the documents) instead of one enumerated example list, plus
+      `temperature=0` on the routing call (was sampling at default temp,
+      which flips a binary decision on identical input). Live-verified
+      stable across repeated calls on cases that previously failed.
+- [x] Trim chatty preamble from Gemini figure captions — done in Phase 11
+      above; was still listed here unchecked.
+- [x] Document deletion (part of the "document lifecycle" item below) —
+      `DELETE /documents/{doc_id}` removes the doc from all four stores,
+      the status ledger, and its raw upload directory; wired end-to-end
+      through the frontend (`deleteDocument()`, a delete button in
+      `DocumentsView`). Re-upload/versioning and quota control are still
+      open — see Phase B.
+- [x] Per-document topic summaries at ingestion time, feeding the
+      orchestrator richer context than titles alone — not on the original
+      list, done this session (`app/ingestion/document_summary.py`).
+
+### Phase A — Security & correctness fixes
+Small, no architecture change, closes an active gap rather than just
+hardening something theoretical.
+- [x] **Path traversal in `/documents` upload** (found while auditing this
+      list, not previously tracked): `upload_document()` joins the
+      client-supplied `filename` straight onto `RAW_DOCS_DIR/doc_id/`
+      with no sanitization — confirmed live that a filename containing
+      `../` sequences constructs a write path outside `data/raw_docs/`.
+      Fix: sanitize to `Path(filename).name` (strips any directory
+      components) before joining.
+- [x] Upload content-type/magic-byte check — today only the filename
+      extension (`.pdf`) is checked, not the actual file content. Fixed
+      by reading the first 5 bytes to verify it starts with `%PDF-`.
+- [x] Conversation history truncation or summarization node — nothing
+      currently guards against a long chat exhausting the LLM's context
+      window. Fixed by adding a hard limit (4000 chars) on the incoming
+      `ChatRequest.query`, relying on the existing 10-message retrieval 
+      cap for history to prevent turn-based context exhaustion.
+
+### Phase B — Document lifecycle
+Builds on the deletion work already shipped.
+- [ ] Re-upload/versioning — re-ingesting the same logical document today
+      just creates a brand-new, unrelated `doc_id`; there's no concept of
+      "this is a new version of that document."
+- [ ] Partial-success handling for a multi-file batch upload (if ever added)
+- [ ] Ingestion-time quota/abuse control
+
+### Phase C — Retrieval quality refinements
+Seams 2-4 deferred findings from Track 1 - real, already-observed gaps,
+not speculative.
+- [ ] `TableFormatter` structure-confidence default + heuristic fallback
+      (Seam 2) — multi-level header tables still collapse to `col_N`
+      placeholders
+- [ ] Figure captioning without the transcript crutch, rolling-context
+      enrichment (Seam 3)
+- [ ] Reference-linking pattern set generalized beyond this demo's data
+      (Seam 4) — confirmed 0 hits on both real demo documents; the current
+      regex doesn't match either document's actual figure/table numbering
+      style
 - [ ] Footnote linking (§5.3)
-- [ ] Structured table storage for future table-math sandboxing (§5.2, §6.3)
-- [ ] Figure image storage for direct UI display (§5.5)
 - [ ] Ingestion-time quality signal logging (§5.6)
-- [ ] Async job pipeline, replacing the demo's simple script (§4.1)
-- [ ] Per-tenant storage namespacing (§4.2)
-- [ ] Upload security hardening (§4.4)
-- [ ] Document lifecycle: re-upload/versioning, deletion propagation, partial
-      success handling, ingestion-time quota/abuse control (§8)
-- [ ] Parent-document retrieval logic (chunk-side data already captured in
-      Track 1 Phase 3) (§6.2)
+
+### Phase D — Reasoning capability
+The two items with live, measured evidence they matter, not just planned
+ahead of need.
+- [ ] Table-math sandboxed execution (§5.2, §6.3) — the flagship PTO
+      bracket-matching query is measurably inconsistent across repeated
+      identical calls; this is the documented fix from Phase 7's findings
+- [ ] Parent-document retrieval logic (§6.2) — chunk-side data already
+      captured in Track 1 Phase 3, just not used yet
 - [ ] Multi-hop query decomposition (§6.1)
-- [ ] Table-math sandboxed execution (§6.3)
-- [ ] Continuous eval / RAGAS wiring, with the SaaS privacy constraints (§6.5, §9)
-- [ ] Conversation history truncation or summarization node to prevent LLM context window exhaustion on long chats
-- [ ] Fix Orchestrator RAG-skip vulnerability (bias the prompt toward retrieval, or remove the conversational bypass entirely)
-- [ ] Trim chatty preamble from Gemini Vision Model figure captions during ingestion
+
+### Phase E — Format coverage expansion
+- [ ] DOCX, PPTX, XLSX, HTML, images, audio parsers (Seam 1)
+- [ ] Diverse test corpus assembled + validated across those formats (§6.6)
+- [ ] Figure image storage for direct UI display (§5.5)
+
+### Phase F — Production infrastructure
+Do last - only matters once there's real traffic beyond one operator's
+local demo.
+- [ ] Async job pipeline, replacing `background_tasks` + `asyncio.run`
+      (§4.1)
+- [ ] Per-tenant storage namespacing (§4.2)
+- [ ] Continuous eval / RAGAS wiring, with the SaaS privacy constraints
+      (§6.5, §9)
 
 ---
 

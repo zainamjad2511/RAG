@@ -3,7 +3,7 @@ import logging
 import time
 import uuid
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -41,8 +41,13 @@ STATUS_LABELS = {
 }
 
 
+MAX_QUERY_LENGTH = 4000
+
 @router.post("/chat")
 async def chat(request: ChatRequest, fastapi_request: Request):
+    if len(request.query) > MAX_QUERY_LENGTH:
+        raise HTTPException(status_code=400, detail=f"Query too long. Maximum length is {MAX_QUERY_LENGTH} characters.")
+
     session_id = request.session_id or str(uuid.uuid4())
     request_id = str(uuid.uuid4())
     log_store = get_log_store()
