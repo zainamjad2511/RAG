@@ -7,7 +7,7 @@ from typing import Any
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
-from app.config import settings
+from app.config import get_log_store, settings
 from app.graph.nodes import (
     evaluator_node,
     fallback_node,
@@ -19,6 +19,7 @@ from app.graph.nodes import (
     retrieve_node,
 )
 from app.graph.state import GraphState
+from app.providers.vectorstore.base import RetrievedChunk
 
 logger = logging.getLogger("agentic_rag.graph")
 
@@ -33,6 +34,27 @@ def _summarize(value: Any) -> Any:
     if isinstance(value, str) and len(value) > 150:
         return value[:150] + "..."
     return value
+
+
+def _to_jsonable(value: Any) -> Any:
+    """Unlike _summarize (above), this keeps real content - it's what the
+    trace UI (RequestsView, frontend) actually displays, so truncating it
+    the same way would defeat the point. Only job here is making sure
+    json.dumps doesn't choke on it, notably RetrievedChunk (a dataclass,
+    not natively JSON-serializable)."""
+    if isinstance(value, list) and value and isinstance(value[0], RetrievedChunk):
+        return [
+            {
+                "source_filename": c.metadata.get("source_filename"),
+                "page_no": c.metadata.get("page_no"),
+                "score": round(c.score, 4),
+                "preview": c.text[:200],
+            }
+            for c in value
+        ]
+    if isinstance(value, str | bool | int | float | type(None) | dict | list):
+        return value
+    return str(value)
 
 
 def _instrumented(name: str, node_fn: NodeFn) -> NodeFn:
@@ -65,6 +87,9 @@ def _instrumented(name: str, node_fn: NodeFn) -> NodeFn:
                 "elapsed_ms": round(elapsed_ms, 1),
                 "update": summary,
             },
+        )
+        get_log_store().log_node_event(
+            state.get("request_id"), name, round(elapsed_ms, 1), {k: _to_jsonable(v) for k, v in update.items()}
         )
         return update
 

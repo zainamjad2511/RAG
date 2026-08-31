@@ -4,13 +4,14 @@ import { recencyGroup, type RecencyGroup } from "@/lib/dateGroups";
 import type { SessionSummary } from "@/lib/types";
 
 interface SidebarProps {
-  activeView: "chat" | "empty" | "docs";
+  activeView: "chat" | "empty" | "docs" | "requests";
   activeSessionId: string | null;
   sessions: SessionSummary[];
   documentCount: number;
   onNewChat: () => void;
   onSelectSession: (id: string) => void;
   onSelectDocuments: () => void;
+  onSelectRequests: () => void;
 }
 
 const GROUP_ORDER: RecencyGroup[] = ["Today", "Previous 7 days", "Older"];
@@ -23,6 +24,7 @@ export function Sidebar({
   onNewChat,
   onSelectSession,
   onSelectDocuments,
+  onSelectRequests,
 }: SidebarProps) {
   return (
     <aside className="sidebar">
@@ -57,6 +59,22 @@ export function Sidebar({
         </svg>
         Documents
         <span className="count">{documentCount}</span>
+      </button>
+
+      <button
+        className={`nav-row${activeView === "requests" ? " active" : ""}`}
+        onClick={onSelectRequests}
+      >
+        <svg viewBox="0 0 24 24" fill="none">
+          <path
+            d="M3 12h4l2.5-7 4 14 2.5-7H21"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+        Logs
       </button>
 
       <div className="sidebar-divider" />

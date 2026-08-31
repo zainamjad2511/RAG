@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from pathlib import Path
 
@@ -16,6 +17,7 @@ CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id);
 
 CREATE TABLE IF NOT EXISTS request_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id TEXT,
     session_id TEXT NOT NULL,
     query TEXT NOT NULL,
     rewritten_query TEXT,
@@ -30,6 +32,16 @@ CREATE TABLE IF NOT EXISTS request_logs (
     hit_fallback INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS node_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id TEXT NOT NULL,
+    node TEXT NOT NULL,
+    elapsed_ms REAL NOT NULL,
+    update_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_node_events_request ON node_events(request_id);
 """
 
 _TITLE_MAX_CHARS = 50
@@ -55,6 +67,14 @@ class SQLiteLogStore(LogStore):
         # just convenience.
         self._conn = sqlite3.connect(db_path, check_same_thread=False)
         self._conn.executescript(SCHEMA)
+        # SQLite has no "ADD COLUMN IF NOT EXISTS" - CREATE TABLE IF NOT
+        # EXISTS above is a no-op against a pre-existing DB that predates
+        # this column, so add it explicitly and swallow the "duplicate
+        # column" error on every later startup once it's already there.
+        try:
+            self._conn.execute("ALTER TABLE request_logs ADD COLUMN request_id TEXT")
+        except sqlite3.OperationalError:
+            pass
         self._conn.commit()
 
     def add_message(self, session_id: str, role: str, content: str) -> None:
@@ -75,12 +95,13 @@ class SQLiteLogStore(LogStore):
         self._conn.execute(
             """
             INSERT INTO request_logs (
-                session_id, query, rewritten_query, used_rag, retry_count,
+                request_id, session_id, query, rewritten_query, used_rag, retry_count,
                 chunks_retrieved, retrieval_ms, generation_ms, total_ms,
                 prompt_tokens, completion_tokens, hit_fallback
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
+                log.request_id,
                 log.session_id,
                 log.query,
                 log.rewritten_query,
@@ -132,3 +153,58 @@ class SQLiteLogStore(LogStore):
         self._conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
         self._conn.execute("DELETE FROM request_logs WHERE session_id = ?", (session_id,))
         self._conn.commit()
+
+    _REQUEST_LOG_COLUMNS = (
+        "request_id", "session_id", "query", "rewritten_query", "used_rag", "retry_count",
+        "chunks_retrieved", "retrieval_ms", "generation_ms", "total_ms",
+        "prompt_tokens", "completion_tokens", "hit_fallback", "created_at",
+    )
+
+    @classmethod
+    def _row_to_request_dict(cls, row: tuple) -> dict:
+        d = dict(zip(cls._REQUEST_LOG_COLUMNS, row))
+        d["used_rag"] = bool(d["used_rag"])
+        d["hit_fallback"] = bool(d["hit_fallback"])
+        return d
+
+    def log_node_event(self, request_id: str, node: str, elapsed_ms: float, update: dict) -> None:
+        self._conn.execute(
+            "INSERT INTO node_events (request_id, node, elapsed_ms, update_json) VALUES (?, ?, ?, ?)",
+            (request_id, node, elapsed_ms, json.dumps(update, default=str)),
+        )
+        self._conn.commit()
+
+    def list_requests(self, limit: int = 50) -> list[dict]:
+        rows = self._conn.execute(
+            f"""
+            SELECT {", ".join(self._REQUEST_LOG_COLUMNS)}
+            FROM request_logs
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [self._row_to_request_dict(row) for row in rows]
+
+    def get_request_with_events(self, request_id: str) -> dict | None:
+        row = self._conn.execute(
+            f"""
+            SELECT {", ".join(self._REQUEST_LOG_COLUMNS)}
+            FROM request_logs
+            WHERE request_id = ?
+            """,
+            (request_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        result = self._row_to_request_dict(row)
+
+        events = self._conn.execute(
+            "SELECT node, elapsed_ms, update_json, created_at FROM node_events WHERE request_id = ? ORDER BY id ASC",
+            (request_id,),
+        ).fetchall()
+        result["events"] = [
+            {"node": node, "elapsed_ms": elapsed_ms, "update": json.loads(update_json), "created_at": created_at}
+            for node, elapsed_ms, update_json, created_at in events
+        ]
+        return result

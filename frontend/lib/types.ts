@@ -27,3 +27,34 @@ export interface UploadResponse {
   filename: string;
   status: DocumentStatus;
 }
+
+// Mirrors app/api/requests.py - the per-request trace view. request_id is
+// nullable: rows logged before this feature shipped have no request_id
+// (the DB migration is additive, not a backfill) and simply have no trace.
+export interface RequestSummary {
+  request_id: string | null;
+  session_id: string;
+  query: string;
+  rewritten_query: string | null;
+  used_rag: boolean;
+  retry_count: number;
+  chunks_retrieved: number;
+  retrieval_ms: number;
+  generation_ms: number;
+  total_ms: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  hit_fallback: boolean;
+  created_at: string;
+}
+
+export interface NodeEvent {
+  node: string;
+  elapsed_ms: number;
+  update: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface RequestDetail extends RequestSummary {
+  events: NodeEvent[];
+}

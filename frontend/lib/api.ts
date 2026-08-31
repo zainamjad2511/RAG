@@ -1,4 +1,4 @@
-import type { DocumentSummary, MessageOut, SessionSummary, UploadResponse } from "./types";
+import type { DocumentSummary, MessageOut, RequestDetail, RequestSummary, SessionSummary, UploadResponse } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
@@ -38,4 +38,12 @@ export function uploadDocument(file: File): Promise<UploadResponse> {
   // No Content-Type header set deliberately - the browser fills in the
   // multipart boundary itself; setting it manually breaks the boundary.
   return request<UploadResponse>("/documents", { method: "POST", body: form });
+}
+
+export function listRequests(limit = 50): Promise<RequestSummary[]> {
+  return request<RequestSummary[]>(`/requests?limit=${limit}`);
+}
+
+export function getRequestDetail(requestId: string): Promise<RequestDetail> {
+  return request<RequestDetail>(`/requests/${requestId}`);
 }

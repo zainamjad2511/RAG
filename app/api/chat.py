@@ -44,6 +44,7 @@ STATUS_LABELS = {
 @router.post("/chat")
 async def chat(request: ChatRequest, fastapi_request: Request):
     session_id = request.session_id or str(uuid.uuid4())
+    request_id = str(uuid.uuid4())
     log_store = get_log_store()
     graph = get_compiled_graph()
 
@@ -51,6 +52,7 @@ async def chat(request: ChatRequest, fastapi_request: Request):
 
     state: GraphState = {
         "session_id": session_id,
+        "request_id": request_id,
         "query": request.query,
         "rewritten_query": None,
         "history": history,
@@ -106,6 +108,7 @@ async def chat(request: ChatRequest, fastapi_request: Request):
 
                 log_store.log_request(
                     RequestLog(
+                        request_id=request_id,
                         session_id=session_id,
                         query=request.query,
                         rewritten_query=final_state.get("rewritten_query"),

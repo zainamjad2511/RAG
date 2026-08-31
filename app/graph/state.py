@@ -10,6 +10,7 @@ class Message(TypedDict):
 
 class GraphState(TypedDict):
     session_id: str
+    request_id: str
     query: str
     rewritten_query: str | None
     history: list[Message]

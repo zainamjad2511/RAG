@@ -5,13 +5,14 @@ import { Sidebar } from "@/components/Sidebar";
 import { ChatView } from "@/components/ChatView";
 import { EmptyState } from "@/components/EmptyState";
 import { DocumentsView } from "@/components/DocumentsView";
+import { RequestsView } from "@/components/RequestsView";
 import { useSessions } from "@/hooks/useSessions";
 import { useDocuments } from "@/hooks/useDocuments";
 import { useChatStream } from "@/hooks/useChatStream";
 import { getSessionMessages } from "@/lib/api";
 import type { MessageOut } from "@/lib/types";
 
-type View = "chat" | "empty" | "docs";
+type View = "chat" | "empty" | "docs" | "requests";
 
 export default function Home() {
   const [view, setView] = useState<View>("empty");
@@ -81,6 +82,10 @@ export default function Home() {
     setView("docs");
   }
 
+  function handleSelectRequests() {
+    setView("requests");
+  }
+
   function handleUploadClick() {
     fileInputRef.current?.click();
   }
@@ -132,6 +137,7 @@ export default function Home() {
         onNewChat={handleNewChat}
         onSelectSession={handleSelectSession}
         onSelectDocuments={handleSelectDocuments}
+        onSelectRequests={handleSelectRequests}
       />
       <main className="main">
         {view === "chat" && (
@@ -157,6 +163,7 @@ export default function Home() {
             onUploadClick={handleUploadClick}
           />
         )}
+        {view === "requests" && <RequestsView />}
       </main>
       <input
         ref={fileInputRef}

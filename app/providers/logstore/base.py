@@ -8,6 +8,7 @@ from app.graph.state import Message
 class RequestLog:
     """One row of performance data for a single /chat request."""
 
+    request_id: str
     session_id: str
     query: str
     rewritten_query: str | None
@@ -51,4 +52,23 @@ class LogStore(ABC):
     @abstractmethod
     def delete_session(self, session_id: str) -> None:
         """Delete all messages and request logs for a session."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def log_node_event(self, request_id: str, node: str, elapsed_ms: float, update: dict) -> None:
+        """Record one graph node's execution within a single /chat request -
+        the per-node trace `RequestsView` (frontend) drills into. `update`
+        is the JSON-safe dict of what that node returned (see
+        _to_jsonable in app/graph/build_graph.py)."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def list_requests(self, limit: int = 50) -> list[dict]:
+        """Return the most recent `limit` request_logs rows, newest first."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_request_with_events(self, request_id: str) -> dict | None:
+        """Return one request_logs row merged with its ordered node_events
+        (key "events"), or None if request_id doesn't exist."""
         raise NotImplementedError
