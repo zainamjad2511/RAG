@@ -38,6 +38,12 @@ def _format(documents: list[dict]) -> str:
         title = doc.get("doc_title") or doc.get("source_filename") or doc["doc_id"]
         filename = doc.get("source_filename")
         lines.append(f'- "{title}"' + (f" ({filename})" if filename and filename != title else ""))
+        # Per-document, LLM-generated at ingestion time - this is what lets
+        # the orchestrator judge topic coverage confidently instead of
+        # guessing from a title alone. None for documents ingested before
+        # this existed, or where generation failed - just no extra line.
+        if doc.get("doc_summary"):
+            lines.append(f"  {doc['doc_summary']}")
 
     # An operator-written line about what the corpus is *about*. Titles alone
     # often don't convey topic ("2024 Guide.pdf" says nothing), and nobody but

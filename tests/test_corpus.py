@@ -25,8 +25,14 @@ class StubStore:
         return self._documents
 
 
-def doc(doc_id, title=None, filename=None, chunks=1):
-    return {"doc_id": doc_id, "doc_title": title, "source_filename": filename, "chunk_count": chunks}
+def doc(doc_id, title=None, filename=None, chunks=1, summary=None):
+    return {
+        "doc_id": doc_id,
+        "doc_title": title,
+        "source_filename": filename,
+        "doc_summary": summary,
+        "chunk_count": chunks,
+    }
 
 
 @pytest.fixture(autouse=True)
@@ -78,6 +84,25 @@ def test_doc_id_is_the_last_resort(monkeypatch, no_description):
     install(monkeypatch, StubStore([doc("only-an-id", None, None)]))
 
     assert "only-an-id" in corpus_summary()
+
+
+def test_per_document_summary_is_included_when_present(monkeypatch, no_description):
+    install(monkeypatch, StubStore([
+        doc("d", "Employee Handbook", "handbook.pdf", summary="Covers PTO, benefits, and conduct policies."),
+    ]))
+
+    assert "Covers PTO, benefits, and conduct policies." in corpus_summary()
+
+
+def test_missing_per_document_summary_is_silently_omitted(monkeypatch, no_description):
+    """Documents ingested before doc_summary existed, or where generation
+    failed, must not show a blank/None line - just no extra line at all."""
+    install(monkeypatch, StubStore([doc("d", "Employee Handbook", "handbook.pdf", summary=None)]))
+
+    summary = corpus_summary()
+
+    assert "None" not in summary
+    assert "Employee Handbook" in summary
 
 
 def test_operator_description_is_appended(monkeypatch):

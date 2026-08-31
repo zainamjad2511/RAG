@@ -42,6 +42,7 @@ class DocumentResponse(BaseModel):
 
 
 def run_ingestion_task(doc_id: str, path: str, filename: str, title: str):
+    logger = logging.getLogger("agentic_rag.ingestion")
     ledger = get_status_ledger()
     try:
         # In FastAPI, BackgroundTasks run in a separate thread. Since ingest_document is async,
@@ -51,7 +52,6 @@ def run_ingestion_task(doc_id: str, path: str, filename: str, title: str):
         ledger.set_status(doc_id, filename, "ready")
         reset_cache()
     except Exception as e:
-        logger = logging.getLogger("agentic_rag.ingestion")
         logger.exception("Ingestion failed")
 
         # Roll back rather than leave partial rows behind. ingest_document()
@@ -67,6 +67,25 @@ def run_ingestion_task(doc_id: str, path: str, filename: str, title: str):
                 logger.exception("Rollback delete_by_doc failed for store=%s doc_id=%s", type(store).__name__, doc_id)
 
         ledger.set_status(doc_id, filename, "failed", str(e))
+    finally:
+        # The raw upload is only ever read once, during parser.parse() inside
+        # ingest_document() above - nothing downstream (citations, re-serving
+        # the original file) reads it again. Left on disk otherwise, since
+        # doc_id is a fresh uuid4 on every upload (even re-uploading the same
+        # file), every attempt - successful, failed, or a retry after a typo -
+        # permanently accumulates its own full copy under data/raw_docs/.
+        try:
+            file_path = Path(path)
+            doc_dir = file_path.parent
+            file_path.unlink(missing_ok=True)
+            # Only rmdir the per-doc_id directory upload_document() created
+            # (RAW_DOCS_DIR/doc_id/filename) - never a caller-supplied path
+            # outside it, so a test or future caller passing an arbitrary
+            # path can't make this touch an unrelated shared directory.
+            if doc_dir.parent.resolve() == RAW_DOCS_DIR.resolve() and doc_dir.name == doc_id:
+                doc_dir.rmdir()
+        except OSError:
+            logger.exception("Failed to clean up raw upload for doc_id=%s path=%s", doc_id, path)
 
 
 @router.post("/documents", response_model=DocumentResponse)
@@ -127,3 +146,30 @@ async def list_documents():
         docs.append(DocumentResponse(doc_id=d["doc_id"], filename=title, status="ready"))
         
     return docs
+
+
+@router.delete("/documents/{doc_id}")
+async def delete_document(doc_id: str):
+    logger = logging.getLogger("agentic_rag.ingestion")
+    
+    # 1. Remove from all stores
+    from app.config import get_keyword_store, get_table_store, get_figure_store
+    
+    for store in (get_vector_store(), get_keyword_store(), get_table_store(), get_figure_store()):
+        try:
+            store.delete_by_doc(doc_id)
+        except Exception:
+            logger.exception("Failed to delete from store=%s doc_id=%s", type(store).__name__, doc_id)
+            
+    # 2. Remove from ledger
+    ledger = get_status_ledger()
+    ledger.remove(doc_id)
+    
+    # 3. Clean up raw doc directory if it exists
+    doc_dir = RAW_DOCS_DIR / doc_id
+    if doc_dir.exists() and doc_dir.is_dir():
+        import shutil
+        shutil.rmtree(doc_dir, ignore_errors=True)
+        
+    return {"status": "ok"}
+

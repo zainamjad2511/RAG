@@ -13,6 +13,7 @@ from app.config import (
     get_vector_store,
 )
 from app.ingestion.context_builder import get_asset_context
+from app.ingestion.document_summary import generate_document_summary
 from app.ingestion.figure_caption import generate_figure_caption
 from app.ingestion.reference_linker import find_referenced_ids
 from app.ingestion.table_summary import generate_table_summary
@@ -23,8 +24,6 @@ from app.providers.vectorstore.base import Chunk
 logger = logging.getLogger("agentic_rag.ingestion")
 
 async def ingest_document(doc_id: str, path: str, title: str) -> tuple[int, int, int]:
-    metadata_base = {"doc_id": doc_id, "source_filename": Path(path).name, "doc_title": title}
-
     parser = get_document_parser("pdf")
     table_store = get_table_store()
     figure_store = get_figure_store()
@@ -35,6 +34,21 @@ async def ingest_document(doc_id: str, path: str, title: str) -> tuple[int, int,
     t0 = time.time()
     parsed = await asyncio.to_thread(parser.parse, path, doc_id=doc_id)
     logger.info("parsed %s: %d tables, %d figures, %.1fs", doc_id, len(parsed.tables), len(parsed.figures), time.time() - t0)
+
+    t0 = time.time()
+    try:
+        doc_summary = await generate_document_summary(parsed.text)
+    except Exception as e:
+        logger.warning("%s: DOCUMENT SUMMARY FAILED - %r, orchestrator will only see the title", doc_id, e)
+        doc_summary = None
+    logger.info("document summary for %s: %.1fs", doc_id, time.time() - t0)
+
+    metadata_base = {
+        "doc_id": doc_id,
+        "source_filename": Path(path).name,
+        "doc_title": title,
+        "doc_summary": doc_summary or "",
+    }
 
     embed_text_by_id: dict[str, str] = {}
 

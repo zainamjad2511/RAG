@@ -36,6 +36,10 @@ class ChromaStore(VectorStore):
                     "doc_id": doc_id,
                     "doc_title": metadata.get("doc_title"),
                     "source_filename": metadata.get("source_filename"),
+                    # "" for documents ingested before doc_summary existed,
+                    # or where generation failed - not an error, just
+                    # nothing extra to tell the orchestrator beyond the title.
+                    "doc_summary": metadata.get("doc_summary") or None,
                     "chunk_count": 1,
                 }
             else:

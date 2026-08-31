@@ -21,6 +21,10 @@ class StatusLedger:
     def get(self, doc_id: str) -> UploadStatus | None:
         return self._status.get(doc_id)
 
+    def remove(self, doc_id: str):
+        if doc_id in self._status:
+            del self._status[doc_id]
+
 _ledger = StatusLedger()
 
 def get_status_ledger() -> StatusLedger:

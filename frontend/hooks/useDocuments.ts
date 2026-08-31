@@ -45,5 +45,15 @@ export function useDocuments() {
     }
   }
 
-  return { documents, listError, uploadError, refresh, upload };
+  const remove = useCallback(async (docId: string) => {
+    setListError(null);
+    try {
+      await import("@/lib/api").then(m => m.deleteDocument(docId));
+      await refresh();
+    } catch (e) {
+      setListError(e instanceof Error ? e.message : "Failed to delete document");
+    }
+  }, [refresh]);
+
+  return { documents, listError, uploadError, refresh, upload, remove };
 }

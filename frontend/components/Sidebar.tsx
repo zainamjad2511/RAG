@@ -10,6 +10,7 @@ interface SidebarProps {
   documentCount: number;
   onNewChat: () => void;
   onSelectSession: (id: string) => void;
+  onDeleteSession?: (id: string) => void;
   onSelectDocuments: () => void;
   onSelectRequests: () => void;
 }
@@ -23,6 +24,7 @@ export function Sidebar({
   documentCount,
   onNewChat,
   onSelectSession,
+  onDeleteSession,
   onSelectDocuments,
   onSelectRequests,
 }: SidebarProps) {
@@ -90,13 +92,32 @@ export function Sidebar({
                 {group}
               </div>
               {items.map((s) => (
-                <button
-                  key={s.session_id}
-                  className={`conv-item${activeView === "chat" && activeSessionId === s.session_id ? " active" : ""}`}
-                  onClick={() => onSelectSession(s.session_id)}
-                >
-                  {s.title}
-                </button>
+                <div key={s.session_id} style={{ display: "flex", alignItems: "center" }}>
+                  <button
+                    className={`conv-item${activeView === "chat" && activeSessionId === s.session_id ? " active" : ""}`}
+                    onClick={() => onSelectSession(s.session_id)}
+                    style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                  >
+                    {s.title}
+                  </button>
+                  {onDeleteSession && (
+                    <button
+                      className="icon-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (confirm("Delete this conversation?")) {
+                          onDeleteSession(s.session_id);
+                        }
+                      }}
+                      title="Delete conversation"
+                      style={{ padding: "0 8px", color: "var(--text-dim)" }}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" width="16" height="16">
+                        <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" fill="currentColor"/>
+                      </svg>
+                    </button>
+                  )}
+                </div>
               ))}
             </div>
           );

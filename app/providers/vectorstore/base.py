@@ -39,7 +39,10 @@ class VectorStore(ABC):
     @abstractmethod
     def list_documents(self) -> list[dict]:
         """Distinct documents currently in the store, as
-        {"doc_id", "doc_title", "source_filename", "chunk_count"}.
+        {"doc_id", "doc_title", "source_filename", "doc_summary", "chunk_count"}.
+        `doc_summary` (a 2-3 sentence, LLM-generated topic summary written at
+        ingestion time - see app/ingestion/document_summary.py) is None for
+        documents ingested before it existed, or if generation failed.
 
         This is what lets a node describe the library to an LLM (see
         app/graph/corpus.py) without anyone having to maintain a

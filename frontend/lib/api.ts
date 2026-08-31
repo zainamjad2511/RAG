@@ -32,6 +32,10 @@ export function listDocuments(): Promise<DocumentSummary[]> {
   return request<DocumentSummary[]>("/documents");
 }
 
+export function deleteDocument(docId: string): Promise<{ status: string }> {
+  return request<{ status: string }>(`/documents/${docId}`, { method: "DELETE" });
+}
+
 export function uploadDocument(file: File): Promise<UploadResponse> {
   const form = new FormData();
   form.append("file", file);

@@ -26,5 +26,15 @@ export function useSessions() {
     refresh();
   }, [refresh]);
 
-  return { sessions, error, refresh };
+  const remove = useCallback(async (sessionId: string) => {
+    try {
+      // Opt to do it optimistically, or await and refresh
+      await import("@/lib/api").then(m => m.deleteSession(sessionId));
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to delete conversation");
+    }
+  }, [refresh]);
+
+  return { sessions, error, refresh, remove };
 }

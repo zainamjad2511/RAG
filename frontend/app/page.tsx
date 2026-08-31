@@ -21,8 +21,8 @@ export default function Home() {
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [messagesError, setMessagesError] = useState<string | null>(null);
 
-  const { sessions, refresh: refreshSessions } = useSessions();
-  const { documents, listError, uploadError, upload } = useDocuments();
+  const { sessions, refresh: refreshSessions, remove: removeSession } = useSessions();
+  const { documents, listError, uploadError, upload, remove: removeDocument } = useDocuments();
   const { isStreaming, streamError, streamingMessage, ask, stop, reset: resetStream } = useChatStream();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -78,6 +78,13 @@ export default function Home() {
     }
   }
 
+  function handleDeleteSession(id: string) {
+    removeSession(id);
+    if (activeSessionId === id) {
+      handleNewChat();
+    }
+  }
+
   function handleSelectDocuments() {
     setView("docs");
   }
@@ -96,6 +103,10 @@ export default function Home() {
     if (!file) return;
     setView("docs");
     await upload(file);
+  }
+
+  function handleDeleteDocument(id: string) {
+    removeDocument(id);
   }
 
   function handleChatSubmit(query: string) {
@@ -136,6 +147,7 @@ export default function Home() {
         documentCount={documents.length}
         onNewChat={handleNewChat}
         onSelectSession={handleSelectSession}
+        onDeleteSession={handleDeleteSession}
         onSelectDocuments={handleSelectDocuments}
         onSelectRequests={handleSelectRequests}
       />
@@ -161,6 +173,7 @@ export default function Home() {
             listError={listError}
             uploadError={uploadError}
             onUploadClick={handleUploadClick}
+            onDeleteDocument={handleDeleteDocument}
           />
         )}
         {view === "requests" && <RequestsView />}
