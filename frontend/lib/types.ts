@@ -55,6 +55,16 @@ export interface NodeEvent {
   created_at: string;
 }
 
+export interface LlmCall {
+  node: string;
+  system_prompt: string | null;
+  prompt: string;
+  response: string;
+  elapsed_ms: number;
+  created_at: string;
+}
+
 export interface RequestDetail extends RequestSummary {
   events: NodeEvent[];
+  llm_calls: LlmCall[];
 }

@@ -90,20 +90,24 @@ def get_llm_provider() -> LLMProvider:
     """Build the active LLM provider from settings. This is the only place
     in the app that decides Qwen vs OpenAI - everything else depends on
     LLMProvider and never sees this branch."""
+    from app.providers.llm.logging_provider import LoggingLLMProvider
+
     if settings.llm_provider == LLMProviderName.OPENAI:
         from app.providers.llm.openai_provider import OpenAIProvider
 
         if not settings.openai_api_key:
             raise ValueError("OPENAI_API_KEY must be set to use the openai LLM provider")
-        return OpenAIProvider(
-            api_key=settings.openai_api_key,
-            model=settings.openai_model,
-            base_url=settings.openai_base_url,
+        return LoggingLLMProvider(
+            OpenAIProvider(
+                api_key=settings.openai_api_key,
+                model=settings.openai_model,
+                base_url=settings.openai_base_url,
+            )
         )
 
     from app.providers.llm.qwen_ollama import QwenOllamaProvider
 
-    return QwenOllamaProvider(base_url=settings.qwen_base_url, model=settings.qwen_model)
+    return LoggingLLMProvider(QwenOllamaProvider(base_url=settings.qwen_base_url, model=settings.qwen_model))
 
 
 @lru_cache(maxsize=1)

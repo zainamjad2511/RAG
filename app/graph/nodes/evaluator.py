@@ -26,5 +26,7 @@ async def evaluator_node(state: GraphState) -> dict:
     )
 
     llm = get_llm_provider()
-    decision = await llm.complete(prompt, system=SYSTEM_PROMPT)
+    # temperature=0: same reasoning as orchestrator_node - this is a binary
+    # sufficiency judgment, not generation, so it should be deterministic.
+    decision = await llm.complete(prompt, system=SYSTEM_PROMPT, temperature=0)
     return {"docs_sufficient": decision.strip().upper().startswith("Y")}

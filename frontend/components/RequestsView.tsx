@@ -1,10 +1,35 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { GraphDiagram } from "./GraphDiagram";
 import { MainHeader } from "./MainHeader";
 import { StatusLine } from "./StatusLine";
 import { getRequestDetail, listRequests } from "@/lib/api";
-import type { RequestDetail, RequestSummary } from "@/lib/types";
+import type { LlmCall, NodeEvent, RequestDetail, RequestSummary } from "@/lib/types";
+
+type TimelineItem =
+  | { kind: "node"; data: NodeEvent }
+  | { kind: "llm"; data: LlmCall };
+
+// Interleaves node_events and llm_calls into one chronological list - how
+// the request actually flowed, not two separate sections. Both carry
+// millisecond-precision created_at (sqlite_store.py's _now()); an LLM call
+// is always logged strictly before the node_event of the node it ran
+// inside (the node's own logging happens after it returns), so on a tie
+// the LLM call sorts first.
+function buildTimeline(detail: RequestDetail): TimelineItem[] {
+  const items: TimelineItem[] = [
+    ...detail.events.map((data) => ({ kind: "node" as const, data })),
+    ...detail.llm_calls.map((data) => ({ kind: "llm" as const, data })),
+  ];
+  items.sort((a, b) => {
+    const cmp = a.data.created_at.localeCompare(b.data.created_at);
+    if (cmp !== 0) return cmp;
+    if (a.kind === b.kind) return 0;
+    return a.kind === "llm" ? -1 : 1;
+  });
+  return items;
+}
 
 function RagChip({ usedRag, hitFallback }: { usedRag: boolean; hitFallback: boolean }) {
   const label = hitFallback ? "Fallback" : usedRag ? "RAG" : "Conversational";
@@ -71,6 +96,8 @@ function RequestTrace({ detail, onBack }: { detail: RequestDetail; onBack: () =>
         Back to requests
       </button>
 
+      <GraphDiagram events={detail.events} />
+
       <div className="trace-summary">
         <div className="trace-summary-item trace-summary-query">
           <div className="label">Query</div>
@@ -101,15 +128,38 @@ function RequestTrace({ detail, onBack }: { detail: RequestDetail; onBack: () =>
       </div>
 
       <div className="event-list">
-        {detail.events.map((e, i) => (
-          <div className="event-card" key={i}>
-            <div className="event-card-header">
-              <span className="node-name">{e.node}</span>
-              <span className="elapsed">{Math.round(e.elapsed_ms)}ms</span>
+        {buildTimeline(detail).map((item, i) =>
+          item.kind === "node" ? (
+            <div className="event-card" key={i}>
+              <div className="event-card-header">
+                <span className="node-name">{item.data.node}</span>
+                <span className="elapsed">{Math.round(item.data.elapsed_ms)}ms</span>
+              </div>
+              <pre>{JSON.stringify(item.data.update, null, 2)}</pre>
             </div>
-            <pre>{JSON.stringify(e.update, null, 2)}</pre>
-          </div>
-        ))}
+          ) : (
+            <div className="event-card llm-call-card" key={i}>
+              <div className="event-card-header">
+                <span className="node-name">{item.data.node} <span className="llm-tag">LLM call</span></span>
+                <span className="elapsed">{Math.round(item.data.elapsed_ms)}ms</span>
+              </div>
+              {item.data.system_prompt && (
+                <div className="llm-call-block">
+                  <div className="llm-call-label">System</div>
+                  <pre>{item.data.system_prompt}</pre>
+                </div>
+              )}
+              <div className="llm-call-block">
+                <div className="llm-call-label">Prompt (input)</div>
+                <pre>{item.data.prompt}</pre>
+              </div>
+              <div className="llm-call-block">
+                <div className="llm-call-label">Response (output)</div>
+                <pre>{item.data.response}</pre>
+              </div>
+            </div>
+          )
+        )}
       </div>
     </>
   );

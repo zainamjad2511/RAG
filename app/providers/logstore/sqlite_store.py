@@ -1,9 +1,19 @@
 import json
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 
 from app.graph.state import Message
 from app.providers.logstore.base import LogStore, RequestLog
+
+
+def _now() -> str:
+    """Millisecond-precision timestamp, explicit rather than relying on the
+    schema's datetime('now') default (1-second resolution) - node_events and
+    llm_calls need finer granularity so a request's node events and LLM
+    calls can be merged into one correctly-ordered timeline (RequestsView,
+    frontend)."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS messages (
@@ -42,6 +52,18 @@ CREATE TABLE IF NOT EXISTS node_events (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_node_events_request ON node_events(request_id);
+
+CREATE TABLE IF NOT EXISTS llm_calls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id TEXT NOT NULL,
+    node TEXT NOT NULL,
+    system_prompt TEXT,
+    prompt TEXT NOT NULL,
+    response TEXT NOT NULL,
+    elapsed_ms REAL NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_llm_calls_request ON llm_calls(request_id);
 """
 
 _TITLE_MAX_CHARS = 50
@@ -169,8 +191,20 @@ class SQLiteLogStore(LogStore):
 
     def log_node_event(self, request_id: str, node: str, elapsed_ms: float, update: dict) -> None:
         self._conn.execute(
-            "INSERT INTO node_events (request_id, node, elapsed_ms, update_json) VALUES (?, ?, ?, ?)",
-            (request_id, node, elapsed_ms, json.dumps(update, default=str)),
+            "INSERT INTO node_events (request_id, node, elapsed_ms, update_json, created_at) VALUES (?, ?, ?, ?, ?)",
+            (request_id, node, elapsed_ms, json.dumps(update, default=str), _now()),
+        )
+        self._conn.commit()
+
+    def log_llm_call(
+        self, request_id: str, node: str, system_prompt: str | None, prompt: str, response: str, elapsed_ms: float
+    ) -> None:
+        self._conn.execute(
+            """
+            INSERT INTO llm_calls (request_id, node, system_prompt, prompt, response, elapsed_ms, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (request_id, node, system_prompt, prompt, response, elapsed_ms, _now()),
         )
         self._conn.commit()
 
@@ -206,5 +240,24 @@ class SQLiteLogStore(LogStore):
         result["events"] = [
             {"node": node, "elapsed_ms": elapsed_ms, "update": json.loads(update_json), "created_at": created_at}
             for node, elapsed_ms, update_json, created_at in events
+        ]
+
+        llm_calls = self._conn.execute(
+            """
+            SELECT node, system_prompt, prompt, response, elapsed_ms, created_at
+            FROM llm_calls WHERE request_id = ? ORDER BY id ASC
+            """,
+            (request_id,),
+        ).fetchall()
+        result["llm_calls"] = [
+            {
+                "node": node,
+                "system_prompt": system_prompt,
+                "prompt": prompt,
+                "response": response,
+                "elapsed_ms": elapsed_ms,
+                "created_at": created_at,
+            }
+            for node, system_prompt, prompt, response, elapsed_ms, created_at in llm_calls
         ]
         return result

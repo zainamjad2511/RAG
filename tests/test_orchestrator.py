@@ -19,7 +19,7 @@ class StubLLM:
         self.system = None
         self.prompt = None
 
-    async def complete(self, prompt, system=None):
+    async def complete(self, prompt, system=None, temperature=None):
         self.prompt, self.system = prompt, system
         return self.reply
 
@@ -113,13 +113,13 @@ async def test_the_original_query_is_used_when_there_is_no_rewrite(monkeypatch):
 def test_prompt_tells_the_model_to_break_ties_toward_retrieval():
     prompt = SYSTEM_PROMPT_TEMPLATE.format(corpus="")
 
-    assert "not obvious, answer YES" in prompt
+    assert "lean toward YES when unsure" in prompt
 
 
 def test_prompt_warns_against_answering_from_memory():
     prompt = SYSTEM_PROMPT_TEMPLATE.format(corpus="")
 
-    assert "from memory with no sources" in prompt
+    assert "confident, sourceless" in prompt
 
 
 def test_prompt_covers_questions_that_sound_like_general_knowledge():
@@ -127,4 +127,4 @@ def test_prompt_covers_questions_that_sound_like_general_knowledge():
     organization the documents describe were treated as general knowledge."""
     prompt = SYSTEM_PROMPT_TEMPLATE.format(corpus="")
 
-    assert "sound like general knowledge" in prompt
+    assert "sounds like general knowledge" in prompt

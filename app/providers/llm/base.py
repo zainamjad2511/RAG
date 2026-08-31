@@ -10,8 +10,12 @@ class LLMProvider(ABC):
     """
 
     @abstractmethod
-    async def complete(self, prompt: str, *, system: str | None = None) -> str:
-        """Return a single completion for the given prompt."""
+    async def complete(self, prompt: str, *, system: str | None = None, temperature: float | None = None) -> str:
+        """Return a single completion for the given prompt. `temperature`
+        left as None uses the backend's own default; the binary-decision
+        nodes (orchestrator, evaluator) pass 0 explicitly, since without it
+        a boundary-case YES/NO call can flip between identical calls purely
+        from sampling - not something better prompt wording alone fixes."""
         raise NotImplementedError
 
     @abstractmethod

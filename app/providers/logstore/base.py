@@ -63,6 +63,15 @@ class LogStore(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def log_llm_call(
+        self, request_id: str, node: str, system_prompt: str | None, prompt: str, response: str, elapsed_ms: float
+    ) -> None:
+        """Record one LLM call (prompt in, response out) made while a graph
+        node was executing - see LoggingLLMProvider, which is the only
+        caller of this method."""
+        raise NotImplementedError
+
+    @abstractmethod
     def list_requests(self, limit: int = 50) -> list[dict]:
         """Return the most recent `limit` request_logs rows, newest first."""
         raise NotImplementedError
@@ -70,5 +79,6 @@ class LogStore(ABC):
     @abstractmethod
     def get_request_with_events(self, request_id: str) -> dict | None:
         """Return one request_logs row merged with its ordered node_events
-        (key "events"), or None if request_id doesn't exist."""
+        (key "events") and ordered llm_calls (key "llm_calls"), or None if
+        request_id doesn't exist."""
         raise NotImplementedError

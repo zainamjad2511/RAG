@@ -8,6 +8,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from app.config import get_log_store, settings
+from app.graph.node_context import current_node_context
 from app.graph.nodes import (
     evaluator_node,
     fallback_node,
@@ -71,7 +72,14 @@ def _instrumented(name: str, node_fn: NodeFn) -> NodeFn:
             extra={"event": "node_start", "session_id": session_id, "node": name},
         )
         t0 = time.perf_counter()
-        update = await node_fn(state)
+        # Lets LoggingLLMProvider tag any LLM call made during this node's
+        # execution with request_id/node, without threading them through
+        # every node function's signature and every llm call site.
+        token = current_node_context.set((state.get("request_id"), name))
+        try:
+            update = await node_fn(state)
+        finally:
+            current_node_context.reset(token)
         elapsed_ms = (time.perf_counter() - t0) * 1000
         summary = {k: _summarize(v) for k, v in update.items()}
         logger.info(

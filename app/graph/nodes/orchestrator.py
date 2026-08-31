@@ -14,26 +14,22 @@ from app.graph.state import GraphState
 # 5 and produced confident invented detail about a handbook that was sitting
 # in the index the whole time.
 #
-# So: NO is reserved for messages that aren't requests for information at
-# all, and the model is told to break ties toward YES.
+# An earlier version of this prompt tried to enumerate the NO case as a list
+# of examples (greetings, thanks, meta questions, ...) - that's a losing
+# game, since any phrasing that doesn't happen to match a listed example
+# ("let's test it") falls through to the YES-biased default instead of being
+# recognized as having no real question in it at all. Replaced with a single
+# generic test the model applies to the message's actual content instead of
+# pattern-matching it against a checklist.
 SYSTEM_PROMPT_TEMPLATE = """You are routing a user's message in a document question-answering system.
 
 {corpus}
 
-Decide whether answering this message requires looking up content from those documents.
+Decide whether answering this message requires looking up content from those documents. This is two separate judgments - keep them separate:
 
-Answer NO only when the message is not a request for information at all:
-- greetings, thanks, apologies, or other small talk ("hi", "thanks, that helped")
-- meta questions about you, the assistant itself ("what can you do?", "who are you?")
-- a request to reformat, shorten, or explain something you already said
+1. Does the message contain any request for information, facts, or an explanation at all - explicitly or implicitly? Judge this from the message's own content alone, not from whether it happens to relate to the documents. A greeting, thanks, acknowledgment, filler remark, small talk, a meta comment about the conversation itself, or a request to reformat/shorten something already said all contain no request for information, however you read them - answer NO and stop here. Do not lean either way on this judgment; decide it on what the message actually contains.
 
-Answer YES for anything else, including:
-- any question about a topic the documents above could plausibly cover
-- questions that sound like general knowledge but concern an organization, policy, product, or subject the documents are about - the documents are the authority on those, not your own knowledge
-- follow-up questions that ask for more detail on a previous answer
-- questions you think you already know the answer to
-
-These two mistakes are not equally costly. Answering YES unnecessarily just runs a search that gets discarded. Answering NO wrongly means you answer from memory with no sources, which is the worst outcome this system can produce. When the choice is not obvious, answer YES.
+2. Only if the message does contain a request for information: does answering it well need this system's documents? Here - and only here - lean toward YES when unsure. Any question whose topic the documents above could plausibly cover, any question that sounds like general knowledge but actually concerns an organization, policy, product, or subject the documents are about, and any follow-up asking for more detail on a previous answer should all get YES - the documents are the authority on those, not your own knowledge. Answering from memory when you should have looked it up produces confident, sourceless, sometimes wrong output, which is worse than an unnecessary lookup that just gets discarded.
 
 Respond with exactly one word: YES or NO. No punctuation, no explanation."""
 
@@ -43,7 +39,11 @@ async def orchestrator_node(state: GraphState) -> dict:
     system = SYSTEM_PROMPT_TEMPLATE.format(corpus=corpus_summary())
 
     llm = get_llm_provider()
-    decision = await llm.complete(query, system=system)
+    # temperature=0: this is a binary routing decision, not generation -
+    # without it, a boundary-case message can flip between YES and NO on
+    # identical calls purely from sampling (confirmed: "let's test it" gave
+    # a mix of both across 5 identical calls at default temperature).
+    decision = await llm.complete(query, system=system, temperature=0)
 
     # Anything that isn't a clear "no" retrieves. A blank response, a refusal,
     # or unexpected prose all fall through to retrieval rather than to the

@@ -30,8 +30,18 @@ class NodeEvent(BaseModel):
     created_at: str
 
 
+class LlmCall(BaseModel):
+    node: str
+    system_prompt: str | None
+    prompt: str
+    response: str
+    elapsed_ms: float
+    created_at: str
+
+
 class RequestDetail(RequestSummary):
     events: list[NodeEvent]
+    llm_calls: list[LlmCall]
 
 
 @router.get("/requests", response_model=list[RequestSummary])
