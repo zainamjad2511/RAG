@@ -545,7 +545,7 @@ code 2026-09-01 before starting.
       table cell) resolved to its footnote text and spliced alongside the
       content it annotates, so a number's caveat doesn't end up in a
       different chunk than the number itself.
-- [ ] Ingestion-time quality signal logging (§5.6) — per-document signals
+- [x] Ingestion-time quality signal logging (§5.6) — per-document signals
       (OCR fallback triggered, table header confidence, parser failure
       rate, heading-aware vs. fallback chunking used) logged at ingestion
       time so degradation shows up as a trend, not a support ticket. Same

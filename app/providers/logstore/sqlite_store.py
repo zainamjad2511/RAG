@@ -64,6 +64,15 @@ CREATE TABLE IF NOT EXISTS llm_calls (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_llm_calls_request ON llm_calls(request_id);
+
+CREATE TABLE IF NOT EXISTS ingestion_warnings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id TEXT NOT NULL,
+    warning_type TEXT NOT NULL,
+    details TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_ingestion_warnings_doc ON ingestion_warnings(doc_id);
 """
 
 _TITLE_MAX_CHARS = 50
@@ -261,3 +270,10 @@ class SQLiteLogStore(LogStore):
             for node, system_prompt, prompt, response, elapsed_ms, created_at in llm_calls
         ]
         return result
+
+    def log_ingestion_warning(self, doc_id: str, warning_type: str, details: str = "") -> None:
+        self._conn.execute(
+            "INSERT INTO ingestion_warnings (doc_id, warning_type, details, created_at) VALUES (?, ?, ?, ?)",
+            (doc_id, warning_type, details, _now()),
+        )
+        self._conn.commit()

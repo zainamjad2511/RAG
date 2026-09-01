@@ -82,3 +82,8 @@ class LogStore(ABC):
         (key "events") and ordered llm_calls (key "llm_calls"), or None if
         request_id doesn't exist."""
         raise NotImplementedError
+
+    @abstractmethod
+    def log_ingestion_warning(self, doc_id: str, warning_type: str, details: str = "") -> None:
+        """Record a non-fatal warning during document ingestion (e.g., table/figure parsing fallback)."""
+        raise NotImplementedError

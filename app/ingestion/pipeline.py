@@ -11,6 +11,7 @@ from app.config import (
     get_keyword_store,
     get_table_store,
     get_vector_store,
+    get_log_store,
 )
 from app.ingestion.context_builder import get_asset_context
 from app.ingestion.document_summary import generate_document_summary
@@ -62,6 +63,7 @@ async def ingest_document(doc_id: str, path: str, title: str) -> tuple[int, int,
                 summary = await generate_table_summary(table.markdown, context_text=context)
             except Exception as e:
                 logger.warning("%s: TABLE SUMMARY FAILED - %r, using placeholder", table.id, e)
+                get_log_store().log_ingestion_warning(doc_id, "table_summary_failed", f"table={table.id} error={e}")
                 summary = "Table summary unavailable (failed at ingestion time)."
         table_store.save(
             TableRecord(
@@ -86,6 +88,7 @@ async def ingest_document(doc_id: str, path: str, title: str) -> tuple[int, int,
                 caption = await generate_figure_caption(figure.image, figure.mime_type, has_transcript=False, context_text=context)
             except Exception as e:
                 logger.warning("%s: CAPTION FAILED - %r, using placeholder", figure.id, e)
+                get_log_store().log_ingestion_warning(doc_id, "figure_caption_failed", f"figure={figure.id} error={e}")
                 caption = "Figure caption unavailable (captioning failed at ingestion time)."
         figure_store.save(
             FigureRecord(
