@@ -534,7 +534,7 @@ code 2026-09-01 before starting.
       that confidence is low or absent, not delete it. Not guaranteed to
       make every complex nested header case flawless - that depends on how
       good Docling's own signal actually is, which hasn't been checked yet.
-- [ ] Reference-linking pattern set generalized beyond this demo's data
+- [x] Reference-linking pattern set generalized beyond this demo's data
       (Seam 4) — confirmed 0 hits on both real demo documents; the current
       regex doesn't match either document's actual figure/table numbering
       style. Scoped to expanding the deterministic regex set only - the
