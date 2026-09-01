@@ -513,18 +513,47 @@ be narrower, cheaper fixes than they first looked.
 
 ### Phase C — Retrieval quality refinements
 Seams 2-4 deferred findings from Track 1 - real, already-observed gaps,
-not speculative.
-- [ ] `TableFormatter` structure-confidence default + heuristic fallback
+not speculative. Rechecked against the architecture doc and the actual
+code 2026-09-01 before starting.
+
+- [x] **Figure captioning without the transcript crutch, rolling-context
+      enrichment (Seam 3) — already done, not previously checked off.**
+      Verified directly against the code: `figure_caption.py` hardcodes
+      `has_transcript=False` as the only path ever used (the stricter
+      "state every visible number, don't infer" prompt is the actual
+      baseline, not a fallback), and `context_builder.py`'s
+      `get_asset_context()` already feeds up to 100 words of preceding
+      narrative text into every caption *and* table-summary call. Both
+      halves of what §Seam 3 asks for are already shipped.
+- [x] `TableFormatter` structure-confidence default + heuristic fallback
       (Seam 2) — multi-level header tables still collapse to `col_N`
-      placeholders
-- [ ] Figure captioning without the transcript crutch, rolling-context
-      enrichment (Seam 3)
+      placeholders. The fix is to make Docling's own
+      `column_header`/`row_header` flags the default (it independently
+      reconstructs table structure, so it likely has this right already)
+      and demote the current mode-based heuristic to a fallback for when
+      that confidence is low or absent, not delete it. Not guaranteed to
+      make every complex nested header case flawless - that depends on how
+      good Docling's own signal actually is, which hasn't been checked yet.
 - [ ] Reference-linking pattern set generalized beyond this demo's data
       (Seam 4) — confirmed 0 hits on both real demo documents; the current
       regex doesn't match either document's actual figure/table numbering
-      style
-- [ ] Footnote linking (§5.3)
-- [ ] Ingestion-time quality signal logging (§5.6)
+      style. Scoped to expanding the deterministic regex set only - the
+      architecture doc explicitly defers an LLM-based fallback until the
+      miss rate is measured against a diverse corpus, which ties this to
+      Phase E's test-corpus item rather than being fully independent.
+- [ ] Footnote linking (§5.3) — a footnote marker (e.g. an asterisk on a
+      table cell) resolved to its footnote text and spliced alongside the
+      content it annotates, so a number's caveat doesn't end up in a
+      different chunk than the number itself.
+- [ ] Ingestion-time quality signal logging (§5.6) — per-document signals
+      (OCR fallback triggered, table header confidence, parser failure
+      rate, heading-aware vs. fallback chunking used) logged at ingestion
+      time so degradation shows up as a trend, not a support ticket. Same
+      "log to SQLite, surface in the UI" pattern already built for chat
+      request tracing (the Logs tab) - and there's already a concrete
+      signal ready to log: Phase B's table/figure placeholder-fallback
+      fix means "how many assets fell back to a placeholder" is already
+      happening in code, just not logged anywhere queryable yet.
 
 ### Phase D — Reasoning capability
 The two items with live, measured evidence they matter, not just planned

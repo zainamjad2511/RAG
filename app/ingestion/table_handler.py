@@ -119,8 +119,25 @@ def row_labels_from_rows(rows: list[list[str]]) -> list[str]:
 
 
 def table_to_markdown(table) -> str:
+    has_headers = any(getattr(cell, "column_header", False) for cell in table.data.table_cells)
+    if has_headers and hasattr(table, "export_to_markdown"):
+        try:
+            md = table.export_to_markdown()
+            if md and md.strip():
+                return md
+        except Exception:
+            pass
     return rows_to_markdown(clean_table_rows(table))
 
 
 def extract_row_labels(table) -> list[str]:
+    has_headers = any(getattr(cell, "column_header", False) for cell in table.data.table_cells)
+    if has_headers and hasattr(table, "export_to_dataframe"):
+        try:
+            df = table.export_to_dataframe()
+            if df is not None and not df.empty:
+                labels = [str(x) for x in df.iloc[:, 0] if pd.notna(x) and str(x).strip()]
+                return list(dict.fromkeys(labels))
+        except Exception:
+            pass
     return row_labels_from_rows(clean_table_rows(table))
