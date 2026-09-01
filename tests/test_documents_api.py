@@ -38,13 +38,25 @@ def mock_all_stores():
         stores = {"vector": vs.return_value, "keyword": ks.return_value, "table": ts.return_value, "figure": fs.return_value}
         yield stores
 
+FAKE_PDF_BYTES = b"%PDF-1.4 fake pdf content for tests"
+
+
 def test_upload_non_pdf():
     response = client.post("/documents", files={"file": ("test.txt", b"Hello", "text/plain")})
     assert response.status_code == 400
     assert "Only PDF files" in response.json()["detail"]
 
-def test_upload_success(mock_ledger):
+
+def test_upload_rejects_content_that_isnt_actually_a_pdf():
+    """Extension alone isn't trusted - the magic bytes (%PDF-) must match too,
+    since a client can name any file *.pdf."""
     response = client.post("/documents", files={"file": ("test.pdf", b"Hello", "application/pdf")})
+    assert response.status_code == 400
+    assert "not a valid PDF" in response.json()["detail"]
+
+
+def test_upload_success(mock_ledger):
+    response = client.post("/documents", files={"file": ("test.pdf", FAKE_PDF_BYTES, "application/pdf")})
     assert response.status_code == 200
     data = response.json()
     assert data["filename"] == "test.pdf"
@@ -170,7 +182,7 @@ def test_title_from_filename_of_a_single_word():
 
 def test_upload_stores_the_file_under_its_original_name(mock_ledger):
     with patch("app.api.documents.run_ingestion_task") as mock_task:
-        client.post("/documents", files={"file": ("Employee_Handbook.pdf", b"content", "application/pdf")})
+        client.post("/documents", files={"file": ("Employee_Handbook.pdf", FAKE_PDF_BYTES, "application/pdf")})
 
     # background_tasks.add_task(run_ingestion_task, doc_id, str(file_path), filename, title)
     call_args = mock_task.call_args
@@ -185,10 +197,30 @@ def test_upload_stores_the_file_under_its_original_name(mock_ledger):
     assert title == "Employee Handbook"
 
 
+def test_upload_sanitizes_a_path_traversal_filename(mock_ledger):
+    """Real vulnerability found in review: the client-supplied filename was
+    joined onto the storage directory with no sanitization, so a filename
+    like "../../../../etc/passwd.pdf" would construct a write path outside
+    data/raw_docs/. Path(filename).name strips any directory components."""
+    with patch("app.api.documents.run_ingestion_task") as mock_task:
+        client.post(
+            "/documents",
+            files={"file": ("../../../../etc/passwd.pdf", FAKE_PDF_BYTES, "application/pdf")},
+        )
+
+    call_args = mock_task.call_args
+    doc_id, path, filename, title = call_args[0] if call_args.args else call_args.kwargs.values()
+
+    from pathlib import Path
+    assert filename == "passwd.pdf"
+    assert Path(path).name == "passwd.pdf"
+    assert ".." not in Path(path).parts
+
+
 def test_upload_two_files_with_the_same_name_get_distinct_doc_ids(mock_ledger):
     with patch("app.api.documents.run_ingestion_task") as mock_task:
-        client.post("/documents", files={"file": ("handbook.pdf", b"a", "application/pdf")})
-        client.post("/documents", files={"file": ("handbook.pdf", b"b", "application/pdf")})
+        client.post("/documents", files={"file": ("handbook.pdf", FAKE_PDF_BYTES, "application/pdf")})
+        client.post("/documents", files={"file": ("handbook.pdf", FAKE_PDF_BYTES, "application/pdf")})
 
     doc_ids = {call.args[0] for call in mock_task.call_args_list}
     assert len(doc_ids) == 2
@@ -197,7 +229,7 @@ def test_upload_two_files_with_the_same_name_get_distinct_doc_ids(mock_ledger):
 def test_upload_rejects_a_file_over_the_configured_limit(mock_ledger):
     with patch("app.api.documents.settings") as mock_settings:
         mock_settings.max_document_size_mb = 0  # any non-empty body exceeds a 0MB limit
-        response = client.post("/documents", files={"file": ("test.pdf", b"some bytes", "application/pdf")})
+        response = client.post("/documents", files={"file": ("test.pdf", FAKE_PDF_BYTES, "application/pdf")})
 
     assert response.status_code == 413
     assert "0MB" in response.json()["detail"]
@@ -206,6 +238,6 @@ def test_upload_rejects_a_file_over_the_configured_limit(mock_ledger):
 def test_upload_within_the_configured_limit_succeeds(mock_ledger):
     with patch("app.api.documents.settings") as mock_settings, patch("app.api.documents.run_ingestion_task"):
         mock_settings.max_document_size_mb = 200
-        response = client.post("/documents", files={"file": ("test.pdf", b"small file", "application/pdf")})
+        response = client.post("/documents", files={"file": ("test.pdf", FAKE_PDF_BYTES, "application/pdf")})
 
     assert response.status_code == 200

@@ -127,7 +127,7 @@ export function Sidebar({
       <div className="sidebar-footer">
         <div className="avatar">RA</div>
         <div className="account-info">
-          <div className="account-name">rapidsai23@gmail.com</div>
+          <div className="account-name">Zain Amjad</div>
           <div className="account-plan">ENTERPRISE PLAN</div>
         </div>
         <button className="icon-btn" title="Settings" aria-label="Settings">

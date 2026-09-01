@@ -107,6 +107,29 @@ def test_chat_streaming_conversational_reply_still_gets_a_status(mock_graph, moc
     assert events[1].startswith("event: done")
 
 
+def test_chat_rejects_a_query_over_the_length_limit(mock_graph, mock_log_store):
+    from app.api.chat import MAX_QUERY_LENGTH
+
+    response = client.post("/chat", json={"query": "a" * (MAX_QUERY_LENGTH + 1)})
+
+    assert response.status_code == 400
+    assert str(MAX_QUERY_LENGTH) in response.json()["detail"]
+
+
+def test_chat_accepts_a_query_at_the_length_limit(mock_graph, mock_log_store):
+    from app.api.chat import MAX_QUERY_LENGTH
+
+    async def mock_astream(state, stream_mode):
+        yield ("custom", {"type": "start"})
+        yield ("updates", {"generator": {"final_response": "ok", "citations": []}})
+
+    mock_graph.astream = mock_astream
+
+    response = client.post("/chat", json={"query": "a" * MAX_QUERY_LENGTH})
+
+    assert response.status_code == 200
+
+
 def test_chat_error(mock_graph, mock_log_store):
     async def mock_astream_error(state, stream_mode):
         raise Exception("Graph failure")
