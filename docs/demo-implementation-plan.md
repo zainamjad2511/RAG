@@ -477,12 +477,39 @@ hardening something theoretical.
       cap for history to prevent turn-based context exhaustion.
 
 ### Phase B — Document lifecycle
-Builds on the deletion work already shipped.
-- [ ] Re-upload/versioning — re-ingesting the same logical document today
-      just creates a brand-new, unrelated `doc_id`; there's no concept of
-      "this is a new version of that document."
-- [ ] Partial-success handling for a multi-file batch upload (if ever added)
-- [ ] Ingestion-time quota/abuse control
+Builds on the deletion work already shipped. Rescoped 2026-09-01 after
+checking the actual code against the original three items — one assumed
+infrastructure this app doesn't have yet, and the other two turned out to
+be narrower, cheaper fixes than they first looked.
+
+- [ ] **Re-upload/versioning — deferred, not dropped.** The original framing
+      ("uploaded by the same user") assumes a user/tenant concept that
+      doesn't exist anywhere in this codebase yet (no auth at all - one
+      global corpus). Building this now means inventing user identity
+      first, which is Phase F's job (per-tenant storage namespacing). Move
+      here once Phase F lands.
+- [x] **Table summary failures should degrade like figure caption failures
+      already do, not fail the whole document.** Checked `pipeline.py`:
+      figure captioning already wraps `generate_figure_caption()` in a
+      try/except that falls back to a placeholder string and lets the rest
+      of the document ingest normally (`pipeline.py:80-85`, part of Phase
+      5's timeout fix). Table summarization has the identical failure mode
+      (a hung/failing `generate_table_summary()` call) with **no such
+      guard** (`pipeline.py:56-61`) — it propagates up, `run_ingestion_task`
+      catches it, and rolls back *all four stores*, discarding every
+      successfully-parsed page/table/figure over one asset's failure. Fix:
+      mirror the existing figure pattern for tables. Not a new ledger
+      status or background retry queue - the proven, already-shipped
+      pattern just isn't applied consistently yet.
+- [x] **Ingestion-time cost guards, scoped to what's buildable without a
+      tenant system.** "Per pricing tier" (the original framing) needs
+      billing/auth that doesn't exist. What's actually missing and doesn't
+      need that: a page-count cap (today only `max_document_size_mb`
+      exists - a 300-page PDF at 5MB sails through the size check and
+      still triggers a real, metered captioning/summary API call per
+      table/figure, confirmed at ~97 calls for the two demo docs) and a
+      simple concurrent-ingestion limit (nothing today stops queuing 20
+      large uploads at once).
 
 ### Phase C — Retrieval quality refinements
 Seams 2-4 deferred findings from Track 1 - real, already-observed gaps,
@@ -522,6 +549,9 @@ local demo.
 - [ ] Per-tenant storage namespacing (§4.2)
 - [ ] Continuous eval / RAGAS wiring, with the SaaS privacy constraints
       (§6.5, §9)
+- [ ] Re-upload/versioning (moved from Phase B, 2026-09-01) — needs the
+      per-tenant/user identity this phase establishes before "same
+      document, re-uploaded" can even be defined
 
 ---
 

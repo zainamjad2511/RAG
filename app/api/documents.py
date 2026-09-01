@@ -1,9 +1,11 @@
 import asyncio
 import logging
 import re
+import threading
 import uuid
 from pathlib import Path
 
+import pypdfium2 as pdfium
 from fastapi import APIRouter, BackgroundTasks, HTTPException, UploadFile
 from pydantic import BaseModel
 
@@ -15,6 +17,11 @@ from app.ingestion.status import get_status_ledger
 router = APIRouter()
 
 RAW_DOCS_DIR = Path("data/raw_docs")
+
+ACTIVE_INGESTIONS = 0
+_ACTIVE_INGESTIONS_LOCK = threading.Lock()
+MAX_CONCURRENT_INGESTIONS = 3
+MAX_DOCUMENT_PAGES = 100
 
 _SLUG_MAX_CHARS = 40
 
@@ -88,49 +95,113 @@ def run_ingestion_task(doc_id: str, path: str, filename: str, title: str):
             logger.exception("Failed to clean up raw upload for doc_id=%s path=%s", doc_id, path)
 
 
+def _run_ingestion_and_release_slot(doc_id: str, path: str, filename: str, title: str):
+    """The actual background task the upload endpoint schedules - wraps
+    run_ingestion_task() to own the ACTIVE_INGESTIONS decrement, kept
+    separate from run_ingestion_task() itself since several tests call
+    that function directly (real, useful unit tests of the rollback
+    behavior, unrelated to the concurrency limit) - coupling the decrement
+    to run_ingestion_task() meant every such direct call decremented a
+    counter that was never incremented for it, driving ACTIVE_INGESTIONS
+    negative and silently defeating the MAX_CONCURRENT_INGESTIONS check for
+    real uploads afterward. Confirmed live: those tests only "worked" by
+    accident of file-order, and broke immediately when run standalone."""
+    global ACTIVE_INGESTIONS
+    try:
+        run_ingestion_task(doc_id, path, filename, title)
+    finally:
+        with _ACTIVE_INGESTIONS_LOCK:
+            ACTIVE_INGESTIONS -= 1
+
+
 @router.post("/documents", response_model=DocumentResponse)
 async def upload_document(file: UploadFile, background_tasks: BackgroundTasks):
-    if not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Only PDF files are supported.")
+    global ACTIVE_INGESTIONS
 
-    chunk = await file.read(5)
-    if not chunk.startswith(b"%PDF-"):
-        raise HTTPException(status_code=400, detail="File is not a valid PDF document.")
-    await file.seek(0)
+    # Reserve a slot immediately - check-and-increment with no `await`
+    # between them, under a lock. Everything below this point awaits
+    # multiple times (file reads, disk writes, the pdfium parse); the
+    # increment used to sit at the very bottom of this function, after all
+    # of that, which meant several concurrent uploads could each pass the
+    # check before any of them incremented - the exact race this limit
+    # exists to prevent. The lock also guards against a background thread
+    # releasing a slot (see _run_ingestion_and_release_slot) at the same
+    # moment a new request reserves one.
+    with _ACTIVE_INGESTIONS_LOCK:
+        if ACTIVE_INGESTIONS >= MAX_CONCURRENT_INGESTIONS:
+            raise HTTPException(
+                status_code=429,
+                detail="Server is currently busy ingesting other documents. Please try again later."
+            )
+        ACTIVE_INGESTIONS += 1
 
-    filename = Path(file.filename).name
-    stem = Path(filename).stem
-    # Slug for readability in logs/paths, uuid4 suffix for actual uniqueness -
-    # two documents both named "handbook.pdf" must still get distinct ids.
-    doc_id = f"{_slugify(stem)}-{uuid.uuid4().hex[:8]}"
-    title = _title_from_filename(stem)
+    try:
+        if not file.filename.lower().endswith(".pdf"):
+            raise HTTPException(status_code=400, detail="Only PDF files are supported.")
 
-    # One directory per doc_id (itself already unique) holding the file under
-    # its real name - so ingest_document's source_filename (derived from the
-    # path's basename) is the name a user would actually recognize in a
-    # citation, not a doc_id-prefixed internal storage name.
-    doc_dir = RAW_DOCS_DIR / doc_id
-    doc_dir.mkdir(parents=True, exist_ok=True)
-    file_path = doc_dir / filename
+        chunk = await file.read(5)
+        if not chunk.startswith(b"%PDF-"):
+            raise HTTPException(status_code=400, detail="File is not a valid PDF document.")
+        await file.seek(0)
 
-    max_size_bytes = settings.max_document_size_mb * 1024 * 1024
-    size = 0
-    with open(file_path, "wb") as f:
-        while chunk := await file.read(1024 * 1024):
-            size += len(chunk)
-            if size > max_size_bytes:
+        filename = Path(file.filename).name
+        stem = Path(filename).stem
+        # Slug for readability in logs/paths, uuid4 suffix for actual uniqueness -
+        # two documents both named "handbook.pdf" must still get distinct ids.
+        doc_id = f"{_slugify(stem)}-{uuid.uuid4().hex[:8]}"
+        title = _title_from_filename(stem)
+
+        # One directory per doc_id (itself already unique) holding the file under
+        # its real name - so ingest_document's source_filename (derived from the
+        # path's basename) is the name a user would actually recognize in a
+        # citation, not a doc_id-prefixed internal storage name.
+        doc_dir = RAW_DOCS_DIR / doc_id
+        doc_dir.mkdir(parents=True, exist_ok=True)
+        file_path = doc_dir / filename
+
+        max_size_bytes = settings.max_document_size_mb * 1024 * 1024
+        size = 0
+        with open(file_path, "wb") as f:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > max_size_bytes:
+                    file_path.unlink(missing_ok=True)
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"File too large. Maximum size is {settings.max_document_size_mb}MB.",
+                    )
+                f.write(chunk)
+
+        try:
+            pdf = pdfium.PdfDocument(str(file_path))
+            page_count = len(pdf)
+            if page_count > MAX_DOCUMENT_PAGES:
                 file_path.unlink(missing_ok=True)
                 raise HTTPException(
                     status_code=413,
-                    detail=f"File too large. Maximum size is {settings.max_document_size_mb}MB.",
+                    detail=f"Document too long. Maximum allowed is {MAX_DOCUMENT_PAGES} pages.",
                 )
-            f.write(chunk)
+        except Exception as e:
+            if isinstance(e, HTTPException):
+                raise
+            file_path.unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail="Invalid PDF file.")
 
-    ledger = get_status_ledger()
-    ledger.set_status(doc_id, filename, "processing")
+        ledger = get_status_ledger()
+        ledger.set_status(doc_id, filename, "processing")
 
-    background_tasks.add_task(run_ingestion_task, doc_id, str(file_path), filename, title)
-    return DocumentResponse(doc_id=doc_id, filename=filename, status="processing")
+        background_tasks.add_task(_run_ingestion_and_release_slot, doc_id, str(file_path), filename, title)
+        return DocumentResponse(doc_id=doc_id, filename=filename, status="processing")
+    except Exception:
+        # The slot reserved above is only handed off to the background task
+        # (which releases it on completion) on the success path just above.
+        # Every rejection path here (bad extension, bad magic bytes,
+        # oversized, too many pages) must release it immediately instead,
+        # or a burst of rejected uploads would permanently eat into the
+        # concurrency budget for real ones.
+        with _ACTIVE_INGESTIONS_LOCK:
+            ACTIVE_INGESTIONS -= 1
+        raise
 
 
 @router.get("/documents", response_model=list[DocumentResponse])

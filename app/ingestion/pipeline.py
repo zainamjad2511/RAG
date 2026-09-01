@@ -57,8 +57,12 @@ async def ingest_document(doc_id: str, path: str, title: str) -> tuple[int, int,
         if table.caption:
             summary = table.caption
         else:
-            context = get_asset_context(parsed.text_blocks, table.id)
-            summary = await generate_table_summary(table.markdown, context_text=context)
+            try:
+                context = get_asset_context(parsed.text_blocks, table.id)
+                summary = await generate_table_summary(table.markdown, context_text=context)
+            except Exception as e:
+                logger.warning("%s: TABLE SUMMARY FAILED - %r, using placeholder", table.id, e)
+                summary = "Table summary unavailable (failed at ingestion time)."
         table_store.save(
             TableRecord(
                 id=table.id,

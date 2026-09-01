@@ -38,7 +38,18 @@ def mock_all_stores():
         stores = {"vector": vs.return_value, "keyword": ks.return_value, "table": ts.return_value, "figure": fs.return_value}
         yield stores
 
-FAKE_PDF_BYTES = b"%PDF-1.4 fake pdf content for tests"
+# A minimal but structurally *real* single-page PDF - not just the "%PDF-"
+# magic bytes. Needed because upload_document() opens the file with pdfium
+# to count pages (the MAX_DOCUMENT_PAGES guard), which throws on content
+# that only satisfies the magic-byte check but isn't an actual parseable
+# PDF - confirmed live: pypdfium2 opens this fine and reports 1 page.
+FAKE_PDF_BYTES = (
+    b"%PDF-1.4\n"
+    b"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+    b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+    b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 3 3]>>endobj\n"
+    b"trailer<</Size 4/Root 1 0 R>>\n"
+)
 
 
 def test_upload_non_pdf():
@@ -56,15 +67,19 @@ def test_upload_rejects_content_that_isnt_actually_a_pdf():
 
 
 def test_upload_success(mock_ledger):
-    response = client.post("/documents", files={"file": ("test.pdf", FAKE_PDF_BYTES, "application/pdf")})
+    # run_ingestion_task mocked out - FAKE_PDF_BYTES is now a real,
+    # pdfium-openable PDF (needed for the page-count check below), which
+    # means the real, unmocked task would run a full Docling conversion
+    # synchronously (TestClient runs BackgroundTasks synchronously) -
+    # confirmed live this takes 2+ minutes on first model load. This test
+    # only cares about the upload endpoint's own synchronous response.
+    with patch("app.api.documents.run_ingestion_task"):
+        response = client.post("/documents", files={"file": ("test.pdf", FAKE_PDF_BYTES, "application/pdf")})
+
     assert response.status_code == 200
     data = response.json()
     assert data["filename"] == "test.pdf"
     assert data["status"] == "processing"
-    
-    # TestClient runs BackgroundTasks synchronously, so it might be called twice (processing, then failed due to bad PDF)
-    assert mock_ledger.set_status.call_count >= 1
-    # The first call should be "processing"
     assert mock_ledger.set_status.call_args_list[0][0][1] == "test.pdf"
     assert mock_ledger.set_status.call_args_list[0][0][2] == "processing"
 
