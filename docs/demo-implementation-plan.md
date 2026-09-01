@@ -541,7 +541,7 @@ code 2026-09-01 before starting.
       architecture doc explicitly defers an LLM-based fallback until the
       miss rate is measured against a diverse corpus, which ties this to
       Phase E's test-corpus item rather than being fully independent.
-- [ ] Footnote linking (§5.3) — a footnote marker (e.g. an asterisk on a
+- [x] Footnote linking (§5.3) — asterisk references in a table (or even a
       table cell) resolved to its footnote text and spliced alongside the
       content it annotates, so a number's caveat doesn't end up in a
       different chunk than the number itself.

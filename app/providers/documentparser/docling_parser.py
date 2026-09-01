@@ -111,15 +111,25 @@ class DoclingPdfParser(DocumentParser):
         tables: list[ParsedTable] = []
         figures: list[ParsedFigure] = []
 
+        recent_tables_with_asterisks: list[ParsedTable] = []
+
         for item, _level in items:
             if isinstance(item, TableItem):
                 self._process_table_item(item, doc, doc_id, tables, text_blocks)
+                if tables and "*" in tables[-1].markdown:
+                    recent_tables_with_asterisks.append(tables[-1])
             elif isinstance(item, PictureItem):
                 self._process_picture_item(item, doc, doc_id, figures, text_blocks)
             elif isinstance(item, SectionHeaderItem):
                 self._process_section_header_item(item, text_blocks)
             elif isinstance(item, TextItem):
                 self._process_text_item(item, text_blocks)
+                text = item.text.strip()
+                if text.startswith("*") and recent_tables_with_asterisks:
+                    recent_table = recent_tables_with_asterisks[-1]
+                    page_no, _ = _provenance(item)
+                    if page_no == recent_table.page_no:
+                        recent_table.markdown += f"\n\nFootnote: {text}"
 
         full_text = "\n".join(b.text for b in text_blocks)
         if not full_text.strip() and not tables and not figures:
