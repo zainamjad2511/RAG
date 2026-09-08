@@ -8,15 +8,15 @@ RRF_K = 60  # standard default from the original RRF paper - dampens the
 
 
 def rrf_fuse(
-    dense: list[RetrievedChunk], sparse: list[RetrievedChunk], top_k: int = 5
+    *ranked_lists: list[RetrievedChunk], top_k: int = 5
 ) -> list[RetrievedChunk]:
-    """Reciprocal Rank Fusion: merge two ranked lists by rank position, not
-    raw score - dense (cosine) and sparse (BM25) scores aren't on comparable
-    scales, so fusing by rank sidesteps that entirely."""
+    """Reciprocal Rank Fusion: merge multiple ranked lists by rank position, not
+    raw score. Fusing by rank sidesteps incomparable scoring scales and easily
+    combines results from multiple sub-queries."""
     fused_scores: dict[str, float] = {}
     chunks_by_id: dict[str, RetrievedChunk] = {}
 
-    for ranked_list in (dense, sparse):
+    for ranked_list in ranked_lists:
         for rank, chunk in enumerate(ranked_list):
             fused_scores[chunk.id] = fused_scores.get(chunk.id, 0.0) + 1.0 / (RRF_K + rank)
             chunks_by_id.setdefault(chunk.id, chunk)
@@ -34,23 +34,22 @@ def rrf_fuse(
 
 
 async def retrieve_node(state: GraphState) -> dict:
-    query = state["rewritten_query"] or state["query"]
+    raw_query = state["rewritten_query"] or state["query"]
+    queries = [q.strip() for q in raw_query.split("\n") if q.strip()]
 
     embedder = get_embedding_provider()
     vector_store = get_vector_store()
     keyword_store = get_keyword_store()
 
-    query_vector = embedder.embed([query])[0]
-    dense_results = vector_store.query(query_vector, top_k=10)
-    sparse_results = keyword_store.query(query, top_k=10)
+    all_ranked_lists = []
+    
+    query_vectors = embedder.embed(queries)
+    for q, q_vec in zip(queries, query_vectors):
+        all_ranked_lists.append(vector_store.query(q_vec, top_k=10))
+        all_ranked_lists.append(keyword_store.query(q, top_k=10))
 
-    # Fuse to a *wide* candidate pool (not the final answer set) - a chunk
-    # that only ranks in one of the two lists (e.g. an exact BM25 term match
-    # with no dense-embedding overlap) can lose the RRF race against chunks
-    # double-counted from both lists, even when it's the actually-correct
-    # answer. Reranking downstream is what should make the precise final
-    # cut, using real relevance instead of rank-position math.
-    fused = rrf_fuse(dense_results, sparse_results, top_k=15)
+    # Fuse to a *wide* candidate pool (not the final answer set)
+    fused = rrf_fuse(*all_ranked_lists, top_k=15)
 
     final_chunks: list[RetrievedChunk] = []
     seen_parent_ids: set[str] = set()

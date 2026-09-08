@@ -563,7 +563,7 @@ ahead of need.
       identical calls; this is the documented fix from Phase 7's findings
 - [x] Parent-document retrieval logic (§6.2) — chunk-side data already
       captured in Track 1 Phase 3, just not used yet
-- [ ] Multi-hop query decomposition (§6.1)
+- [x] Multi-hop query decomposition (§6.1)
 
 ### Phase E — Format coverage expansion
 - [ ] DOCX, PPTX, XLSX, HTML, images, audio parsers (Seam 1)
