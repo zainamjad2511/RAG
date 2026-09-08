@@ -51,4 +51,31 @@ async def retrieve_node(state: GraphState) -> dict:
     # answer. Reranking downstream is what should make the precise final
     # cut, using real relevance instead of rank-position math.
     fused = rrf_fuse(dense_results, sparse_results, top_k=15)
-    return {"retrieved_docs": fused}
+
+    final_chunks: list[RetrievedChunk] = []
+    seen_parent_ids: set[str] = set()
+
+    for chunk in fused:
+        parent_id = chunk.metadata.get("parent_section_id")
+        if parent_id and parent_id not in seen_parent_ids:
+            seen_parent_ids.add(parent_id)
+            # Fetch all siblings to reconstruct the full section
+            siblings = vector_store.get_by_metadata("parent_section_id", parent_id)
+            if siblings:
+                siblings.sort(key=lambda s: s.metadata.get("chunk_index", 0))
+                stitched_text = "\n\n".join(s.text for s in siblings)
+                final_chunks.append(
+                    RetrievedChunk(
+                        id=f"section-{parent_id}",
+                        text=stitched_text,
+                        metadata={**chunk.metadata, "is_stitched_parent": True},
+                        score=chunk.score,
+                    )
+                )
+            else:
+                final_chunks.append(chunk)
+        elif not parent_id:
+            final_chunks.append(chunk)
+        # If parent_id is already seen, this chunk is subsumed by the stitched parent, so skip.
+
+    return {"retrieved_docs": final_chunks}

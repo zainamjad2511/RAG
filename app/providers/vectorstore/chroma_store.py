@@ -1,4 +1,5 @@
 import chromadb
+from typing import Any
 
 from app.providers.vectorstore.base import Chunk, RetrievedChunk, VectorStore
 
@@ -63,4 +64,17 @@ class ChromaStore(VectorStore):
                 score=1.0 / (1.0 + result["distances"][0][i]),
             )
             for i in range(len(result["ids"][0]))
+        ]
+
+    def get_by_metadata(self, key: str, value: Any) -> list[Chunk]:
+        result = self._collection.get(where={key: value}, include=["documents", "metadatas"])
+        if not result["ids"]:
+            return []
+        return [
+            Chunk(
+                id=result["ids"][i],
+                text=result["documents"][i],
+                metadata=result["metadatas"][i]
+            )
+            for i in range(len(result["ids"]))
         ]

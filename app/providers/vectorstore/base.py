@@ -9,7 +9,7 @@ class Chunk:
 
     id: str
     text: str
-    embedding: list[float]
+    embedding: list[float] | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
@@ -58,4 +58,9 @@ class VectorStore(ABC):
         *fewer* chunks leaves the tail of the previous run orphaned in the
         store - still retrievable, still carrying stale text, with nothing to
         overwrite it. Callers delete a document before re-upserting it."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_by_metadata(self, key: str, value: Any) -> list[Chunk]:
+        """Fetch all chunks matching a metadata key-value pair."""
         raise NotImplementedError

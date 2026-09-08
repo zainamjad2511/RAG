@@ -561,7 +561,7 @@ ahead of need.
 - [ ] Table-math sandboxed execution (§5.2, §6.3) — the flagship PTO
       bracket-matching query is measurably inconsistent across repeated
       identical calls; this is the documented fix from Phase 7's findings
-- [ ] Parent-document retrieval logic (§6.2) — chunk-side data already
+- [x] Parent-document retrieval logic (§6.2) — chunk-side data already
       captured in Track 1 Phase 3, just not used yet
 - [ ] Multi-hop query decomposition (§6.1)
 
