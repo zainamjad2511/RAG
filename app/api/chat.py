@@ -36,6 +36,7 @@ STATUS_LABELS = {
     "rerank": "Ranking results...",
     "evaluator": "Checking if that's enough...",
     "increment_retry": "Not enough - trying a different search...",
+    "table_reasoning": "Running data analysis...",
     "generator": "Writing the answer...",
     "fallback": "Not enough information to answer confidently...",
 }

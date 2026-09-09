@@ -97,6 +97,9 @@ async def generator_node(state: GraphState) -> dict:
     if state["retrieved_docs"]:
         system = RAG_SYSTEM_PROMPT
         prompt, sources = _build_prompt(state)
+        
+        if state.get("reasoning_output"):
+            prompt += f"\n\nHere is a calculation based on the tables in the excerpts. You must use this result to inform your final answer:\n{state['reasoning_output']}"
 
         chunks = []
         async for chunk in llm.stream(prompt, system=system):

@@ -19,6 +19,7 @@ from app.graph.nodes import (
     rerank_node,
     retrieve_node,
 )
+from app.graph.nodes.table_reasoning import table_reasoning_node
 from app.graph.state import GraphState
 from app.providers.vectorstore.base import RetrievedChunk
 
@@ -117,7 +118,7 @@ def _route_after_orchestrator(state: GraphState) -> str:
 
 def _route_after_evaluator(state: GraphState) -> str:
     if state["docs_sufficient"]:
-        return "generator"
+        return "table_reasoning"
     if state["retry_count"] < settings.max_retries:
         return "increment_retry"
     return "fallback"
@@ -131,6 +132,7 @@ def build_graph() -> CompiledStateGraph:
     graph.add_node("retrieve", _instrumented("retrieve", retrieve_node))
     graph.add_node("rerank", _instrumented("rerank", rerank_node))
     graph.add_node("evaluator", _instrumented("evaluator", evaluator_node))
+    graph.add_node("table_reasoning", _instrumented("table_reasoning", table_reasoning_node))
     graph.add_node("generator", _instrumented("generator", generator_node))
     graph.add_node("increment_retry", _instrumented("increment_retry", increment_retry_node))
     graph.add_node("fallback", _instrumented("fallback", fallback_node))
@@ -147,8 +149,9 @@ def build_graph() -> CompiledStateGraph:
     graph.add_conditional_edges(
         "evaluator",
         _route_after_evaluator,
-        {"generator": "generator", "increment_retry": "increment_retry", "fallback": "fallback"},
+        {"table_reasoning": "table_reasoning", "increment_retry": "increment_retry", "fallback": "fallback"},
     )
+    graph.add_edge("table_reasoning", "generator")
     graph.add_edge("increment_retry", "query_rewriter")
     graph.add_edge("generator", END)
     graph.add_edge("fallback", END)

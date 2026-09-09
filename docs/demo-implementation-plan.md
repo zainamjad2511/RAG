@@ -558,7 +558,7 @@ code 2026-09-01 before starting.
 ### Phase D — Reasoning capability
 The two items with live, measured evidence they matter, not just planned
 ahead of need.
-- [ ] Table-math sandboxed execution (§5.2, §6.3) — the flagship PTO
+- [x] Table-math sandboxed execution (§5.2, §6.3) — the flagship PTO
       bracket-matching query is measurably inconsistent across repeated
       identical calls; this is the documented fix from Phase 7's findings
 - [x] Parent-document retrieval logic (§6.2) — chunk-side data already

@@ -20,3 +20,4 @@ class GraphState(TypedDict):
     retry_count: int
     final_response: str | None
     citations: list[dict]
+    reasoning_output: str | None
