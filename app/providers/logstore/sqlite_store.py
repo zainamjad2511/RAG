@@ -277,3 +277,13 @@ class SQLiteLogStore(LogStore):
             (doc_id, warning_type, details, _now()),
         )
         self._conn.commit()
+
+    def get_ingestion_warnings(self, doc_id: str) -> list[dict]:
+        rows = self._conn.execute(
+            "SELECT warning_type, details, created_at FROM ingestion_warnings WHERE doc_id = ? ORDER BY id ASC",
+            (doc_id,),
+        ).fetchall()
+        return [
+            {"warning_type": row[0], "details": row[1], "created_at": row[2]}
+            for row in rows
+        ]

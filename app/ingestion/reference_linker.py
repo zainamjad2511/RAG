@@ -8,11 +8,31 @@ import re
 # doesn't match. We have expanded this to catch compound numbers (e.g., 2-2)
 # but we do not yet have the mapping to map them to our 0-indexed extraction
 # IDs. They are safely caught but skipped until a mapping system is built.
+from app.providers.documentparser.base import ParsedTable, ParsedFigure
+
 REFERENCE_RE = re.compile(r"\b(table|figure|slide|fig\.?|tab\.?)\s+(\d+(?:[-.]\d+)?)", re.IGNORECASE)
+CAPTION_NUMBER_RE = re.compile(r"^(?:table|figure|slide|fig\.?|tab\.?)\s*(\d+(?:[-.]\d+)?)\b", re.IGNORECASE)
+
+def build_asset_mapping(assets: list[ParsedTable] | list[ParsedFigure]) -> dict[str, str]:
+    """Extract source document numbers (e.g. '2-2', '3.1') from asset captions and map them to our internal 0-indexed asset IDs.
+    If a caption doesn't contain a number, it defaults to the 1-indexed occurrence order.
+    """
+    mapping = {}
+    for i, asset in enumerate(assets):
+        # Default positional mapping (1-indexed)
+        mapping[str(i + 1)] = asset.id
+        
+        # If caption explicitly numbers it (e.g. "Figure 2-2: ..."), map that too
+        if asset.caption:
+            match = CAPTION_NUMBER_RE.search(asset.caption)
+            if match:
+                mapping[match.group(1)] = asset.id
+                
+    return mapping
 
 
 def find_referenced_ids(
-    text: str, doc_id: str, known_table_ids: set[str], known_figure_ids: set[str]
+    text: str, table_mapping: dict[str, str], figure_mapping: dict[str, str]
 ) -> tuple[set[str], set[str]]:
     """Resolve "Table N"/"Figure N"/"slide N" mentions in `text` to real
     asset ids already known for this document. Never invents an id - a
@@ -28,21 +48,11 @@ def find_referenced_ids(
         kind_normalized = kind.lower().replace(".", "")
         is_table = kind_normalized in ("table", "tab")
 
-        try:
-            index = int(num) - 1
-        except ValueError:
-            # We matched a complex number like "2-2" or "3.1".
-            # We don't yet have a system to map these source-document numbers 
-            # to our 0-indexed extraction order. For now, we skip linking it.
-            continue
-            
         if is_table:
-            candidate = f"{doc_id}-table-{index}"
-            if candidate in known_table_ids:
-                table_refs.add(candidate)
+            if num in table_mapping:
+                table_refs.add(table_mapping[num])
         else:  # figure, fig, slide
-            candidate = f"{doc_id}-figure-{index}"
-            if candidate in known_figure_ids:
-                figure_refs.add(candidate)
+            if num in figure_mapping:
+                figure_refs.add(figure_mapping[num])
 
     return table_refs, figure_refs

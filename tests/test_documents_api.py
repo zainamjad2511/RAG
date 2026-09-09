@@ -256,3 +256,16 @@ def test_upload_within_the_configured_limit_succeeds(mock_ledger):
         response = client.post("/documents", files={"file": ("test.pdf", FAKE_PDF_BYTES, "application/pdf")})
 
     assert response.status_code == 200
+
+
+def test_get_document_warnings():
+    with patch("app.api.documents.get_log_store") as mock_log_store:
+        mock_log_store.return_value.get_ingestion_warnings.return_value = [
+            {"warning_type": "table_summary_failed", "details": "error", "created_at": "2026-09-09 10:00:00"}
+        ]
+        response = client.get("/documents/doc1/warnings")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["doc_id"] == "doc1"
+        assert len(data["warnings"]) == 1
+        assert data["warnings"][0]["warning_type"] == "table_summary_failed"

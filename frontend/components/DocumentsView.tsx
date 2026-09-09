@@ -1,3 +1,6 @@
+"use client";
+
+import React, { useState } from "react";
 import { MainHeader } from "./MainHeader";
 import type { DocumentSummary, DocumentStatus } from "@/lib/types";
 
@@ -106,6 +109,12 @@ function StatusChip({ status }: { status: DocumentStatus }) {
   );
 }
 
+interface Warning {
+  warning_type: string;
+  details: string;
+  created_at: string;
+}
+
 interface DocumentsViewProps {
   documents: DocumentSummary[];
   listError: string | null;
@@ -115,6 +124,30 @@ interface DocumentsViewProps {
 }
 
 export function DocumentsView({ documents, listError, uploadError, onUploadClick, onDeleteDocument }: DocumentsViewProps) {
+  const [expandedDoc, setExpandedDoc] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<Warning[] | null>(null);
+  const [warningsLoading, setWarningsLoading] = useState(false);
+
+  const toggleDoc = async (doc_id: string) => {
+    if (expandedDoc === doc_id) {
+      setExpandedDoc(null);
+      return;
+    }
+    setExpandedDoc(doc_id);
+    setWarnings(null);
+    setWarningsLoading(true);
+    try {
+      const res = await fetch(`/api/documents/${doc_id}/warnings`);
+      const data = await res.json();
+      setWarnings(data.warnings);
+    } catch (e) {
+      console.error(e);
+      setWarnings([]);
+    } finally {
+      setWarningsLoading(false);
+    }
+  };
+
   return (
     <>
       <MainHeader
@@ -163,7 +196,8 @@ export function DocumentsView({ documents, listError, uploadError, onUploadClick
             </thead>
             <tbody>
               {documents.map((doc) => (
-                <tr key={doc.doc_id}>
+                <React.Fragment key={doc.doc_id}>
+                <tr className={`request-row ${expandedDoc === doc.doc_id ? "expanded" : ""}`} onClick={() => toggleDoc(doc.doc_id)} style={{ cursor: "pointer" }}>
                   <td>
                     <div className="doc-name-cell">
                       <DocIcon type={docType(doc.filename)} />
@@ -196,6 +230,28 @@ export function DocumentsView({ documents, listError, uploadError, onUploadClick
                     )}
                   </td>
                 </tr>
+                {expandedDoc === doc.doc_id && (
+                  <tr>
+                    <td colSpan={3} style={{ padding: 0 }}>
+                      <div className="event-list" style={{ padding: "16px", backgroundColor: "var(--bg-card)", borderBottom: "1px solid var(--border-color)" }}>
+                        {warningsLoading && <div style={{ color: "var(--text-dim)", padding: "16px 0" }}>Loading warnings...</div>}
+                        {!warningsLoading && warnings && warnings.length === 0 && (
+                          <div style={{ color: "var(--text-dim)", padding: "16px 0" }}>No warnings for this document.</div>
+                        )}
+                        {!warningsLoading && warnings && warnings.map((w, i) => (
+                          <div className="event-card" key={i}>
+                            <div className="event-card-header">
+                              <span className="node-name">{w.warning_type}</span>
+                              <span className="elapsed">{w.created_at}</span>
+                            </div>
+                            <pre>{w.details}</pre>
+                          </div>
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                </React.Fragment>
               ))}
             </tbody>
           </table>

@@ -87,3 +87,8 @@ class LogStore(ABC):
     def log_ingestion_warning(self, doc_id: str, warning_type: str, details: str = "") -> None:
         """Record a non-fatal warning during document ingestion (e.g., table/figure parsing fallback)."""
         raise NotImplementedError
+
+    @abstractmethod
+    def get_ingestion_warnings(self, doc_id: str) -> list[dict]:
+        """Return the warnings recorded for a specific document."""
+        raise NotImplementedError

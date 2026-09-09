@@ -16,7 +16,7 @@ from app.config import (
 from app.ingestion.context_builder import get_asset_context
 from app.ingestion.document_summary import generate_document_summary
 from app.ingestion.figure_caption import generate_figure_caption
-from app.ingestion.reference_linker import find_referenced_ids
+from app.ingestion.reference_linker import find_referenced_ids, build_asset_mapping
 from app.ingestion.table_summary import generate_table_summary
 from app.providers.figurestore.base import FigureRecord
 from app.providers.tablestore.base import TableRecord
@@ -106,16 +106,17 @@ async def ingest_document(doc_id: str, path: str, title: str) -> tuple[int, int,
     logger.info("figure captions for %s: %.1fs", doc_id, time.time() - t0)
 
     chunker = get_chunker(parsed)
+    get_log_store().log_ingestion_warning(doc_id, "chunker_selection", f"Selected chunker: {type(chunker).__name__}")
     raw_chunks = chunker.chunk(parsed, embed_text_by_id)
 
-    known_table_ids = {t.id for t in parsed.tables}
-    known_figure_ids = {f.id for f in parsed.figures}
+    table_mapping = build_asset_mapping(parsed.tables)
+    figure_mapping = build_asset_mapping(parsed.figures)
 
     text_chunks = []
     for chunk in raw_chunks:
         if not chunk["text"]:
             continue
-        ref_table_ids, ref_figure_ids = find_referenced_ids(chunk["text"], doc_id, known_table_ids, known_figure_ids)
+        ref_table_ids, ref_figure_ids = find_referenced_ids(chunk["text"], table_mapping, figure_mapping)
         ref_table_ids -= set(chunk["table_ids"])
         ref_figure_ids -= set(chunk["figure_ids"])
         text_chunks.append(

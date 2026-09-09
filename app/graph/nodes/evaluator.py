@@ -6,6 +6,8 @@ SYSTEM_PROMPT = (
     "You judge whether the given document excerpts contain enough "
     "information to answer the question - both the original question and "
     "its rewritten/standalone form are given for context. "
+    "If the rewritten question consists of multiple separate sub-questions (one per line), "
+    "the excerpts must contain enough information to answer ALL of them. "
     "The excerpts count as sufficient even if they don't restate the "
     "question's exact wording - e.g. a table with tenure brackets like "
     "\"more than 1 but fewer than 5 years of service\" is sufficient to "

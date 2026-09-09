@@ -42,20 +42,27 @@ _CITATION_RE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 
 
 def _build_prompt(state: GraphState) -> tuple[str, list[dict]]:
-    query = state["rewritten_query"] or state["query"]
+    query_text = state["rewritten_query"] or state["query"]
     history_text = "\n".join(f"{m['role']}: {m['content']}" for m in state["history"])
     history_block = f"Conversation history:\n{history_text}\n\n" if history_text else ""
+
+    lines = [q.strip() for q in query_text.splitlines() if q.strip()]
+    if len(lines) > 1:
+        question_block = f"Original question: {state['query']}\nThis question has been decomposed into these sub-questions to address:\n"
+        for i, line in enumerate(lines):
+            question_block += f"{i+1}. {line}\n"
+    else:
+        question_block = f"Original question: {state['query']}\nQuestion: {query_text}"
 
     if state["retrieved_docs"]:
         context, sources = build_context(state["retrieved_docs"])
         prompt = (
             f"{history_block}Numbered document excerpts:\n{context}\n\n"
-            f"Original question: {state['query']}\n"
-            f"Question: {query}"
+            f"{question_block}"
         )
         return prompt, sources
 
-    return f"{history_block}Message: {query}", []
+    return f"{history_block}Message: {query_text}", []
 
 
 def _resolve_citations(response: str, sources: list[dict]) -> list[dict]:

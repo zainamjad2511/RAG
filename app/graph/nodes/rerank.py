@@ -38,7 +38,11 @@ _MAX_RRF_SCORE = 2.0 / RRF_K
 
 
 async def rerank_node(state: GraphState) -> dict:
-    query = state["rewritten_query"] or state["query"]
+    query_text = state["rewritten_query"] or state["query"]
+    queries = [q.strip() for q in query_text.splitlines() if q.strip()]
+    if not queries:
+        queries = [state["query"]]
+
     candidates = state["retrieved_docs"]
 
     # Nothing retrieved (empty/missing vector + keyword stores). The reranker
@@ -49,14 +53,23 @@ async def rerank_node(state: GraphState) -> dict:
         return {"retrieved_docs": []}
 
     rrf_score_by_id = {c.id: c.score for c in candidates}
-    reranked = get_reranker().rerank(query, candidates)  # .score is now the cross-encoder score
+    
+    # Rerank per sub-query, then merge by taking the max cross-encoder score
+    reranker = get_reranker()
+    best_reranked = {c.id: replace(c, score=-float('inf')) for c in candidates}
+    for q in queries:
+        q_reranked = reranker.rerank(q, candidates)
+        for c in q_reranked:
+            if c.score > best_reranked[c.id].score:
+                best_reranked[c.id] = replace(c, score=c.score)
 
-    rerank_norm = dict(zip([c.id for c in reranked], _normalize([c.score for c in reranked])))
+    best_list = list(best_reranked.values())
+    rerank_norm = dict(zip([c.id for c in best_list], _normalize([c.score for c in best_list])))
     rrf_norm = {id_: score / _MAX_RRF_SCORE for id_, score in rrf_score_by_id.items()}
 
     blended = [
         replace(c, score=RERANK_WEIGHT * rerank_norm[c.id] + (1 - RERANK_WEIGHT) * rrf_norm[c.id])
-        for c in reranked
+        for c in best_list
     ]
     blended.sort(key=lambda c: c.score, reverse=True)
     return {"retrieved_docs": blended[:FINAL_TOP_K]}

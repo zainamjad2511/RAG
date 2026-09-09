@@ -224,6 +224,14 @@ async def list_documents():
     return docs
 
 
+@router.get("/documents/{doc_id}/warnings")
+async def get_document_warnings(doc_id: str):
+    from app.config import get_log_store
+    log_store = get_log_store()
+    warnings = log_store.get_ingestion_warnings(doc_id)
+    return {"doc_id": doc_id, "warnings": warnings}
+
+
 @router.delete("/documents/{doc_id}")
 async def delete_document(doc_id: str):
     logger = logging.getLogger("agentic_rag.ingestion")
