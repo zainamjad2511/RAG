@@ -23,7 +23,7 @@ async def test_rerank_multi_line_query(monkeypatch):
         RetrievedChunk(id="b", text="b text", metadata={}, score=0.5)
     ]
     
-    def fake_rerank(query, candidates):
+    def fake_rerank(self, query, candidates):
         from dataclasses import replace
         if "Q1" in query:
             return [replace(c, score=1.0) if c.id == "a" else replace(c, score=0.0) for c in candidates]

@@ -118,19 +118,20 @@ def row_labels_from_rows(rows: list[list[str]]) -> list[str]:
     return list(dict.fromkeys(labels))
 
 
-def table_to_markdown(table) -> str:
+def table_to_markdown(table, doc_id: str = "") -> str:
     has_headers = any(getattr(cell, "column_header", False) for cell in table.data.table_cells)
     if has_headers and hasattr(table, "export_to_markdown"):
         try:
             md = table.export_to_markdown()
             if md and md.strip():
                 return md
-        except Exception:
-            pass
+        except Exception as e:
+            from app.config import get_log_store
+            get_log_store().log_ingestion_warning(doc_id, "table_export_to_markdown_failed", f"error={e}")
     return rows_to_markdown(clean_table_rows(table))
 
 
-def extract_row_labels(table) -> list[str]:
+def extract_row_labels(table, doc_id: str = "") -> list[str]:
     has_headers = any(getattr(cell, "column_header", False) for cell in table.data.table_cells)
     if has_headers and hasattr(table, "export_to_dataframe"):
         try:
@@ -138,6 +139,7 @@ def extract_row_labels(table) -> list[str]:
             if df is not None and not df.empty:
                 labels = [str(x) for x in df.iloc[:, 0] if pd.notna(x) and str(x).strip()]
                 return list(dict.fromkeys(labels))
-        except Exception:
-            pass
+        except Exception as e:
+            from app.config import get_log_store
+            get_log_store().log_ingestion_warning(doc_id, "table_export_to_dataframe_failed", f"error={e}")
     return row_labels_from_rows(clean_table_rows(table))

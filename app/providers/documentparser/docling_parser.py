@@ -6,7 +6,7 @@ from docling.datamodel.pipeline_options import PdfPipelineOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling_core.types.doc.document import PictureItem, SectionHeaderItem, TableItem, TextItem
 
-from app.ingestion.table_handler import clean_table_rows, row_labels_from_rows, rows_to_markdown
+from app.ingestion.table_handler import extract_row_labels, table_to_markdown
 from app.providers.documentparser.base import (
     CorruptedDocumentError,
     DocumentParseError,
@@ -62,6 +62,25 @@ def _caption_text(item, doc) -> str | None:
         return None
 
 
+def _footnote_text(item, doc) -> str | None:
+    """Best-effort extraction of footnote text directly linked to this item.
+    Replaces a fragile per-page asterisk heuristic."""
+    try:
+        footnotes = getattr(item, "footnotes", None)
+        if not footnotes:
+            return None
+        texts = []
+        for fn in footnotes:
+            resolved = fn.resolve(doc)
+            if hasattr(resolved, "text"):
+                texts.append(resolved.text.strip())
+        if texts:
+            return "\n\nFootnote: " + "\n".join(texts)
+    except Exception:
+        pass
+    return None
+
+
 def _provenance(item) -> tuple[int | None, tuple[float, float, float, float] | None]:
     """Best-effort extraction of Docling's page/bbox provenance. Defensive
     on purpose: provenance is supplementary data (citations, future
@@ -111,25 +130,15 @@ class DoclingPdfParser(DocumentParser):
         tables: list[ParsedTable] = []
         figures: list[ParsedFigure] = []
 
-        recent_tables_with_asterisks: list[ParsedTable] = []
-
         for item, _level in items:
             if isinstance(item, TableItem):
                 self._process_table_item(item, doc, doc_id, tables, text_blocks)
-                if tables and "*" in tables[-1].markdown:
-                    recent_tables_with_asterisks.append(tables[-1])
             elif isinstance(item, PictureItem):
                 self._process_picture_item(item, doc, doc_id, figures, text_blocks)
             elif isinstance(item, SectionHeaderItem):
                 self._process_section_header_item(item, text_blocks)
             elif isinstance(item, TextItem):
                 self._process_text_item(item, text_blocks)
-                text = item.text.strip()
-                if text.startswith("*") and recent_tables_with_asterisks:
-                    recent_table = recent_tables_with_asterisks[-1]
-                    page_no, _ = _provenance(item)
-                    if page_no == recent_table.page_no:
-                        recent_table.markdown += f"\n\nFootnote: {text}"
 
         full_text = "\n".join(b.text for b in text_blocks)
         if not full_text.strip() and not tables and not figures:
@@ -143,21 +152,21 @@ class DoclingPdfParser(DocumentParser):
     def _process_table_item(
         self, item: TableItem, doc, doc_id: str, tables: list[ParsedTable], text_blocks: list[TextBlock]
     ) -> None:
-        # One clean pass over the table, feeding both the markdown and the
-        # row labels - they used to re-derive the same grid independently.
-        rows = clean_table_rows(item)
-        markdown = rows_to_markdown(rows)
+        markdown = table_to_markdown(item, doc_id=doc_id)
         if not markdown:
             return
         page_no, bbox = _provenance(item)
         table_id = f"{doc_id}-table-{len(tables)}"
         caption_text = _caption_text(item, doc)
+        footnote_txt = _footnote_text(item, doc)
+        if footnote_txt:
+            markdown += footnote_txt
 
         tables.append(
             ParsedTable(
                 id=table_id,
                 markdown=markdown,
-                row_labels=row_labels_from_rows(rows),
+                row_labels=extract_row_labels(item, doc_id=doc_id),
                 caption=caption_text,
                 page_no=page_no,
                 bbox=bbox,

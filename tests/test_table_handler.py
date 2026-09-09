@@ -173,3 +173,68 @@ def test_empty_cell_text_is_tolerated(text):
     rows = clean_table_rows(Table([Cell(text, 0, 0), Cell("real", 1, 0)], num_rows=2, num_cols=1))
 
     assert rows == [["real"]]
+
+
+# --- smart export fallback logging --------------------------------------
+
+from unittest.mock import patch
+from app.ingestion.table_handler import table_to_markdown, extract_row_labels
+
+class MockCell:
+    def __init__(self, column_header=False):
+        self.column_header = column_header
+
+class MockTableDataWithHeader:
+    table_cells = [MockCell(column_header=True)]
+    num_rows = 1
+    num_cols = 1
+
+class MockTableWithExport:
+    def __init__(self, should_fail=False):
+        self.data = MockTableDataWithHeader()
+        self.should_fail = should_fail
+        
+    def export_to_markdown(self):
+        if self.should_fail:
+            raise RuntimeError("docling md failed")
+        return "| smart |\n|---|"
+        
+    def export_to_dataframe(self):
+        if self.should_fail:
+            raise RuntimeError("docling df failed")
+        import pandas as pd
+        return pd.DataFrame([["smart_label"]])
+
+@patch("app.config.get_log_store")
+def test_table_to_markdown_uses_smart_export_when_available(mock_log):
+    table = MockTableWithExport(should_fail=False)
+    assert table_to_markdown(table) == "| smart |\n|---|"
+    mock_log.return_value.log_ingestion_warning.assert_not_called()
+
+@patch("app.config.get_log_store")
+@patch("app.ingestion.table_handler.clean_table_rows", return_value=[["fallback"]])
+@patch("app.ingestion.table_handler.rows_to_markdown", return_value="fallback md")
+def test_table_to_markdown_logs_and_falls_back_on_failure(mock_rtm, mock_ctr, mock_log):
+    table = MockTableWithExport(should_fail=True)
+    assert table_to_markdown(table, doc_id="doc1") == "fallback md"
+    mock_log.return_value.log_ingestion_warning.assert_called_once()
+    args = mock_log.return_value.log_ingestion_warning.call_args[0]
+    assert args[0] == "doc1"
+    assert args[1] == "table_export_to_markdown_failed"
+
+@patch("app.config.get_log_store")
+def test_extract_row_labels_uses_smart_export_when_available(mock_log):
+    table = MockTableWithExport(should_fail=False)
+    assert extract_row_labels(table) == ["smart_label"]
+    mock_log.return_value.log_ingestion_warning.assert_not_called()
+
+@patch("app.config.get_log_store")
+@patch("app.ingestion.table_handler.clean_table_rows", return_value=[["fallback"]])
+@patch("app.ingestion.table_handler.row_labels_from_rows", return_value=["fallback_label"])
+def test_extract_row_labels_logs_and_falls_back_on_failure(mock_rlfr, mock_ctr, mock_log):
+    table = MockTableWithExport(should_fail=True)
+    assert extract_row_labels(table, doc_id="doc1") == ["fallback_label"]
+    mock_log.return_value.log_ingestion_warning.assert_called_once()
+    args = mock_log.return_value.log_ingestion_warning.call_args[0]
+    assert args[0] == "doc1"
+    assert args[1] == "table_export_to_dataframe_failed"

@@ -115,3 +115,45 @@ def test_provenance_survives_a_bbox_without_the_expected_fields():
         prov = [Prov()]
 
     assert _provenance(Item()) == (7, None)
+
+
+# --- footnote text extraction ---------------------------------------------
+
+class MockResolvedText:
+    def __init__(self, text):
+        self.text = text
+
+class MockRefItem:
+    def __init__(self, text):
+        self._text = text
+    def resolve(self, doc):
+        return MockResolvedText(self._text)
+
+def test_footnote_text_extracts_and_joins_resolved_refitems():
+    class ItemWithFootnotes:
+        footnotes = [MockRefItem("First footnote."), MockRefItem("Second footnote.")]
+        
+    from app.providers.documentparser.docling_parser import _footnote_text
+    result = _footnote_text(ItemWithFootnotes(), doc=object())
+    assert result == "\n\nFootnote: First footnote.\nSecond footnote."
+
+def test_footnote_text_returns_none_if_no_footnotes_attr():
+    from app.providers.documentparser.docling_parser import _footnote_text
+    assert _footnote_text(object(), doc=object()) is None
+
+def test_footnote_text_returns_none_if_footnotes_empty():
+    class ItemEmpty:
+        footnotes = []
+    from app.providers.documentparser.docling_parser import _footnote_text
+    assert _footnote_text(ItemEmpty(), doc=object()) is None
+
+def test_footnote_text_survives_resolve_failure():
+    class BrokenRefItem:
+        def resolve(self, doc):
+            raise RuntimeError("resolution failed")
+            
+    class ItemBroken:
+        footnotes = [BrokenRefItem()]
+        
+    from app.providers.documentparser.docling_parser import _footnote_text
+    assert _footnote_text(ItemBroken(), doc=object()) is None

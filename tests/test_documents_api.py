@@ -259,7 +259,7 @@ def test_upload_within_the_configured_limit_succeeds(mock_ledger):
 
 
 def test_get_document_warnings():
-    with patch("app.api.documents.get_log_store") as mock_log_store:
+    with patch("app.config.get_log_store") as mock_log_store:
         mock_log_store.return_value.get_ingestion_warnings.return_value = [
             {"warning_type": "table_summary_failed", "details": "error", "created_at": "2026-09-09 10:00:00"}
         ]
