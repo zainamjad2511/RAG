@@ -534,6 +534,7 @@ code 2026-09-01 before starting.
       that confidence is low or absent, not delete it. Not guaranteed to
       make every complex nested header case flawless - that depends on how
       good Docling's own signal actually is, which hasn't been checked yet.
+      *(Genuinely fixed and live-verified in the Phase C/D fixes pass)*
 - [x] Reference-linking pattern set generalized beyond this demo's data
       (Seam 4) — confirmed 0 hits on both real demo documents; the current
       regex doesn't match either document's actual figure/table numbering
@@ -541,10 +542,11 @@ code 2026-09-01 before starting.
       architecture doc explicitly defers an LLM-based fallback until the
       miss rate is measured against a diverse corpus, which ties this to
       Phase E's test-corpus item rather than being fully independent.
+      *(Genuinely fixed and live-verified in the Phase C/D fixes pass)*
 - [x] Footnote linking (§5.3) — asterisk references in a table (or even a
       table cell) resolved to its footnote text and spliced alongside the
       content it annotates, so a number's caveat doesn't end up in a
-      different chunk than the number itself.
+      different chunk than the number itself. *(Genuinely fixed and live-verified in the Phase C/D fixes pass)*
 - [x] Ingestion-time quality signal logging (§5.6) — per-document signals
       (OCR fallback triggered, table header confidence, parser failure
       rate, heading-aware vs. fallback chunking used) logged at ingestion
@@ -553,17 +555,17 @@ code 2026-09-01 before starting.
       request tracing (the Logs tab) - and there's already a concrete
       signal ready to log: Phase B's table/figure placeholder-fallback
       fix means "how many assets fell back to a placeholder" is already
-      happening in code, just not logged anywhere queryable yet.
+      happening in code, just not logged anywhere queryable yet. *(Genuinely fixed and live-verified in the Phase C/D fixes pass)*
 
 ### Phase D — Reasoning capability
 The two items with live, measured evidence they matter, not just planned
 ahead of need.
 - [x] Table-math sandboxed execution (§5.2, §6.3) — the flagship PTO
       bracket-matching query is measurably inconsistent across repeated
-      identical calls; this is the documented fix from Phase 7's findings
+      identical calls; this is the documented fix from Phase 7's findings. *(Genuinely fixed and isolated in the Phase C/D fixes pass)*
 - [x] Parent-document retrieval logic (§6.2) — chunk-side data already
       captured in Track 1 Phase 3, just not used yet
-- [x] Multi-hop query decomposition (§6.1)
+- [x] Multi-hop query decomposition (§6.1) *(Genuinely fixed and live-verified in the Phase C/D fixes pass)*
 
 ### Phase E — Format coverage expansion
 - [ ] DOCX, PPTX, XLSX, HTML, images, audio parsers (Seam 1)

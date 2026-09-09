@@ -37,6 +37,20 @@ async def query_rewriter_node(state: GraphState) -> dict:
         rewritten = await llm.complete(prompt, system=RETRY_SYSTEM_PROMPT)
         return {"rewritten_query": rewritten.strip()}
 
+    def _looks_decomposable(q: str) -> bool:
+        q_lower = q.lower()
+        return (
+            " and " in q_lower
+            or " vs " in q_lower
+            or " compare " in q_lower
+            or " difference " in q_lower
+            or " both " in q_lower
+            or q_lower.count("?") > 1
+        )
+
+    if not state["history"] and not _looks_decomposable(state["query"]):
+        return {"rewritten_query": state["query"]}
+
     history_text = "\n".join(f"{m['role']}: {m['content']}" for m in state["history"]) if state["history"] else "None"
     prompt = f"Conversation history:\n{history_text}\n\nLatest question: {state['query']}"
     rewritten = await llm.complete(prompt, system=SYSTEM_PROMPT)
