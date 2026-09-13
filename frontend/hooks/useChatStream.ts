@@ -3,6 +3,18 @@ import type { Citation } from "../components/CitationChip";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
+// Shown in rotation before the backend's first real "status" event arrives -
+// query_rewriter's own LLM call runs before anything is streamed back (see
+// app/graph/build_graph.py), which can take a few seconds. Without this the
+// bubble renders nothing at all for that whole stretch.
+const PLACEHOLDER_PHRASES = [
+  "Thinking...",
+  "Reading your question...",
+  "Still working on it...",
+  "Almost there...",
+];
+const PLACEHOLDER_INTERVAL_MS = 2500;
+
 export interface StreamMessage {
   status?: string;
   answer?: string;
@@ -14,14 +26,29 @@ export function useChatStream() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [streamingMessage, setStreamingMessage] = useState<StreamMessage | null>(null);
-  
+
   const abortControllerRef = useRef<AbortController | null>(null);
+  const placeholderTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopPlaceholderRotation = () => {
+    if (placeholderTimerRef.current !== null) {
+      clearInterval(placeholderTimerRef.current);
+      placeholderTimerRef.current = null;
+    }
+  };
 
   const ask = useCallback(async (query: string, sessionId?: string, onDone?: (newSessionId: string) => void) => {
     setIsStreaming(true);
     setStreamError(null);
-    setStreamingMessage({ streaming: true });
-    
+    setStreamingMessage({ streaming: true, status: PLACEHOLDER_PHRASES[0] });
+
+    stopPlaceholderRotation();
+    let placeholderIndex = 0;
+    placeholderTimerRef.current = setInterval(() => {
+      placeholderIndex = (placeholderIndex + 1) % PLACEHOLDER_PHRASES.length;
+      setStreamingMessage(prev => ({ ...prev, status: PLACEHOLDER_PHRASES[placeholderIndex], streaming: true }));
+    }, PLACEHOLDER_INTERVAL_MS);
+
     abortControllerRef.current = new AbortController();
     const { signal } = abortControllerRef.current;
 
@@ -63,14 +90,16 @@ export function useChatStream() {
                 const eventData = chunk.slice(nlIndex + 1 + 6).trim();
                 
                 if (eventType === "status") {
+                stopPlaceholderRotation();
                 const data = JSON.parse(eventData);
                 setStreamingMessage(prev => ({ ...prev, status: data.label, streaming: true }));
               } else if (eventType === "delta") {
+                stopPlaceholderRotation();
                 const data = JSON.parse(eventData);
-                setStreamingMessage(prev => ({ 
-                  ...prev, 
-                  answer: (prev?.answer || "") + data.text, 
-                  streaming: true 
+                setStreamingMessage(prev => ({
+                  ...prev,
+                  answer: (prev?.answer || "") + data.text,
+                  streaming: true
                 }));
               } else if (eventType === "done") {
                 const data = JSON.parse(eventData);
@@ -98,6 +127,7 @@ export function useChatStream() {
         }
       }
     } catch (err: unknown) {
+      stopPlaceholderRotation();
       if (err instanceof Error && err.name === "AbortError") {
         setStreamingMessage(prev => ({ ...prev, streaming: false }));
       } else {
@@ -105,6 +135,7 @@ export function useChatStream() {
         setStreamingMessage(null);
       }
     } finally {
+      stopPlaceholderRotation();
       setIsStreaming(false);
       abortControllerRef.current = null;
     }
