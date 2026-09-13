@@ -96,6 +96,7 @@ def build_context(retrieved_docs: list, max_words: int = 2000) -> tuple[str, lis
                 "source_filename": chunk.metadata.get("source_filename"),
                 "doc_title": chunk.metadata.get("doc_title"),
                 "page_no": chunk.metadata.get("page_no"),
+                "doc_id": chunk.metadata.get("doc_id"),
             }
         )
         word_count += piece_words

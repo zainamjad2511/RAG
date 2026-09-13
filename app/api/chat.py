@@ -145,6 +145,7 @@ async def chat(request: ChatRequest, fastapi_request: Request):
                         "source_filename": c.get("source_filename"),
                         "doc_title": c.get("doc_title"),
                         "page_no": c.get("page_no"),
+                        "doc_id": c.get("doc_id"),
                     }
                     for c in final_state.get("citations", [])
                 ]

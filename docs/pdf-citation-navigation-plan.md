@@ -105,11 +105,11 @@ payoff, not just following convention for its own sake.
       local-store optimization swaps to it; not required for this scope)
 
 ## Phase 3 — Thread `doc_id` through the citation chain (backend)
-- [ ] `app/graph/context.py`, `build_context()`: add
+- [x] `app/graph/context.py`, `build_context()`: add
       `"doc_id": chunk.metadata.get("doc_id")` to each `sources.append({...})`
-- [ ] `app/api/chat.py`: add `"doc_id": c.get("doc_id")` to the citation
+- [x] `app/api/chat.py`: add `"doc_id": c.get("doc_id")` to the citation
       dict built just before the `done` SSE payload
-- [ ] No change needed in `generator.py`'s `_resolve_citations` — it
+- [x] No change needed in `generator.py`'s `_resolve_citations` — it
       already passes source dicts through unchanged
 
 ## Phase 4 — Backend tests
@@ -124,9 +124,9 @@ payoff, not just following convention for its own sake.
       that test's name is specifically about vector/keyword/table/figure
       stores, not this new one, so it should mock
       `get_raw_document_store` too rather than hit the real filesystem
-- [ ] Update whatever test covers `build_context()`'s citation shape to
+- [x] Update whatever test covers `build_context()`'s citation shape to
       expect the new `doc_id` field
-- [ ] `pytest -q` full suite green
+- [x] `pytest -q` full suite green
 
 ## Phase 5 — Frontend types & API helpers
 - [ ] `frontend/lib/types.ts`: add a real `Citation` interface —

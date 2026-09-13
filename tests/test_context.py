@@ -63,7 +63,7 @@ def test_each_excerpt_is_numbered_from_one():
 
 
 def test_sources_carry_the_citation_fields():
-    docs = [chunk("body", source_filename="valve.pdf", doc_title="Valve", page_no=7)]
+    docs = [chunk("body", source_filename="valve.pdf", doc_title="Valve", page_no=7, doc_id="doc-123")]
 
     _text, sources = build_context(docs)
 
@@ -72,6 +72,7 @@ def test_sources_carry_the_citation_fields():
         "source_filename": "valve.pdf",
         "doc_title": "Valve",
         "page_no": 7,
+        "doc_id": "doc-123",
     }
 
 
