@@ -93,12 +93,12 @@ payoff, not just following convention for its own sake.
       the `raw_docs` staging copy it already handles
 
 ## Phase 2 — Serve the stored PDF (backend)
-- [ ] Add `GET /documents/{doc_id}/file` in `app/api/documents.py`,
+- [x] Add `GET /documents/{doc_id}/file` in `app/api/documents.py`,
       written against `RawDocumentStore` as described above (signed-URL
       redirect when available, streamed bytes otherwise)
-- [ ] 404 when `store.exists(doc_id)` is `False` (covers documents
+- [x] 404 when `store.exists(doc_id)` is `False` (covers documents
       ingested before this change)
-- [ ] For the local store's streamed-bytes path: confirm chunked
+- [x] For the local store's streamed-bytes path: confirm chunked
       `StreamingResponse` is enough for the browser's native viewer to
       page through a large PDF (no HTTP Range support needed for v1 —
       that's a `FileResponse`-only feature and only matters if a later
@@ -115,7 +115,7 @@ payoff, not just following convention for its own sake.
 ## Phase 4 — Backend tests
 - [ ] `tests/test_rawdocstore.py` (new): `LocalRawDocumentStore` —
       save/exists/open_stream/delete round-trip against a temp dir
-- [ ] `tests/test_documents_api.py`: `GET /documents/{doc_id}/file` —
+- [x] `tests/test_documents_api.py`: `GET /documents/{doc_id}/file` —
       404 when `store.exists()` is `False`, 200 + correct bytes/
       content-type when it exists (mock `get_raw_document_store`, same
       style as the existing `mock_vector_store`/`mock_all_stores` fixtures)

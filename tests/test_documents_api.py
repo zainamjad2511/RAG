@@ -278,3 +278,44 @@ def test_get_document_warnings():
         assert data["doc_id"] == "doc1"
         assert len(data["warnings"]) == 1
         assert data["warnings"][0]["warning_type"] == "table_summary_failed"
+
+
+# --- file streaming / download ----------------------------------------------
+
+def test_get_document_file_returns_404_if_not_exists():
+    with patch("app.config.get_raw_document_store") as mock_store:
+        from unittest.mock import AsyncMock
+        mock_store.return_value.exists = AsyncMock(return_value=False)
+        response = client.get("/documents/doc-123/file")
+        assert response.status_code == 404
+
+
+def test_get_document_file_redirects_if_presigned_url_available():
+    with patch("app.config.get_raw_document_store") as mock_store:
+        from unittest.mock import AsyncMock
+        mock_store.return_value.exists = AsyncMock(return_value=True)
+        mock_store.return_value.presigned_url = AsyncMock(return_value="https://s3.example.com/doc-123.pdf")
+        
+        # TestClient automatically follows redirects by default, so we disable it
+        response = client.get("/documents/doc-123/file", follow_redirects=False)
+        assert response.status_code == 307
+        assert response.headers["location"] == "https://s3.example.com/doc-123.pdf"
+
+
+def test_get_document_file_streams_otherwise():
+    with patch("app.config.get_raw_document_store") as mock_store:
+        from unittest.mock import AsyncMock
+        mock_store.return_value.exists = AsyncMock(return_value=True)
+        mock_store.return_value.presigned_url = AsyncMock(return_value=None)
+        
+        async def fake_stream(_):
+            yield b"fake"
+            yield b" pdf bytes"
+            
+        mock_store.return_value.open_stream = fake_stream
+        
+        response = client.get("/documents/doc-123/file")
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "application/pdf"
+        assert response.headers["content-disposition"] == "inline"
+        assert response.content == b"fake pdf bytes"

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pypdfium2 as pdfium
 from fastapi import APIRouter, BackgroundTasks, HTTPException, UploadFile
+from fastapi.responses import RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
 from app.config import get_figure_store, get_keyword_store, get_table_store, get_vector_store, settings
@@ -228,6 +229,25 @@ async def list_documents():
         docs.append(DocumentResponse(doc_id=d["doc_id"], filename=title, status="ready"))
         
     return docs
+
+
+@router.get("/documents/{doc_id}/file")
+async def get_document_file(doc_id: str):
+    from app.config import get_raw_document_store
+    store = get_raw_document_store()
+    
+    if not await store.exists(doc_id):
+        raise HTTPException(status_code=404, detail="Document file not found")
+        
+    url = await store.presigned_url(doc_id)
+    if url:
+        return RedirectResponse(url, status_code=307)
+        
+    return StreamingResponse(
+        store.open_stream(doc_id),
+        media_type="application/pdf",
+        headers={"Content-Disposition": "inline"}
+    )
 
 
 @router.get("/documents/{doc_id}/warnings")
