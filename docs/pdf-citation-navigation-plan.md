@@ -1,0 +1,216 @@
+# PDF citation navigation — implementation checklist
+
+Clicking a citation chip opens the source PDF in an in-app modal, scrolled
+to the cited page, so an answer can be verified against the original
+document. Scope decided 2026-09-13: page-level jump only — bbox/line-level
+highlighting inside the page is explicitly out of scope for v1 (only
+worth adding later for tables/figures, where the parser already computes
+a bbox; not for plain text, where it doesn't).
+
+## Why this needs backend changes first
+
+Checked before writing this plan: the raw uploaded PDF is deleted
+unconditionally after ingestion (`run_ingestion_task`'s `finally` block,
+`app/api/documents.py`) — no store (vector/table/figure/keyword) retains
+the original file. There is also no static-file-serving endpoint anywhere
+in `app/main.py` today, and no `doc_id` field in the citation payload that
+reaches the frontend (`app/api/chat.py`'s `done` event only sends
+`source_filename`, `doc_title`, `page_no`). All three gaps have to close
+before the frontend can do anything.
+
+Native browser PDF viewers already jump to a page via a URL fragment
+(`file.pdf#page=N`), so no PDF-rendering library (`react-pdf`,
+`pdfjs-dist`) or bbox math is needed for this scope — an `<iframe>` in a
+modal is enough.
+
+## Storage design: a provider abstraction, not a filesystem call inline
+
+Decided 2026-09-13: raw PDF storage goes through a `RawDocumentStore`
+interface, following the exact pattern every other storage concern in
+this app already uses (`app/providers/{vectorstore,keyword,tablestore,
+figurestore,logstore,llm,embeddings,reranker,vision,documentparser}/` —
+each an ABC in `base.py` + concrete implementation(s) + a `get_xxx()`
+factory in `config.py` picked by a settings enum). Writing Phase 1 as a
+direct filesystem call inside `documents.py` would be the one storage
+concern in this codebase that doesn't follow that shape — worth avoiding
+now rather than retrofitting later, especially since a cloud move
+(S3) is already planned (see Phase 9).
+
+The interface is shaped around streaming + an optional signed-URL escape
+hatch, not a local path — a local path is an assumption that breaks the
+moment the backend is S3:
+
+```python
+class RawDocumentStore(ABC):
+    @abstractmethod
+    async def save(self, doc_id: str, source_path: Path) -> None: ...
+
+    @abstractmethod
+    async def exists(self, doc_id: str) -> bool: ...
+
+    @abstractmethod
+    def open_stream(self, doc_id: str) -> AsyncIterator[bytes]: ...
+
+    @abstractmethod
+    async def delete(self, doc_id: str) -> None: ...
+
+    async def presigned_url(self, doc_id: str, expires_in: int = 300) -> str | None:
+        """None means 'no such thing for this backend' - caller falls back
+        to open_stream() and proxies bytes itself. A local disk store has
+        no meaningful signed URL; an S3-backed one does, and should be
+        preferred (browser fetches directly from S3, backend never
+        touches the bytes)."""
+        return None
+```
+
+`GET /documents/{doc_id}/file` is written against this interface from the
+start: if `presigned_url()` returns something, `307` redirect to it;
+otherwise `StreamingResponse(store.open_stream(doc_id), media_type="application/pdf")`.
+Written this way, the endpoint never needs to change when the backend is
+swapped later (Phase 9) — that's the actual Liskov/dependency-inversion
+payoff, not just following convention for its own sake.
+
+## Phase 1 — `RawDocumentStore` interface + local implementation (backend)
+- [x] `app/providers/rawdocstore/base.py` — `RawDocumentStore` ABC as
+      above
+- [x] `app/providers/rawdocstore/local_store.py` — `LocalRawDocumentStore`:
+      `save`/`delete` are plain filesystem ops against
+      `data/documents/{doc_id}/source.pdf`; `open_stream` reads the file
+      in chunks; `presigned_url` uses the inherited default (`None`)
+- [x] `config.py`: `raw_document_store_provider` setting (enum, default
+      `local`) + `get_raw_document_store() -> RawDocumentStore` factory,
+      matching the existing `get_vector_store()`/`get_table_store()`
+      pattern exactly
+- [x] In `run_ingestion_task`'s `try` block, after
+      `ledger.set_status(doc_id, filename, "ready")` succeeds, call
+      `await get_raw_document_store().save(doc_id, file_path)` (replaces
+      the direct `shutil.move` this plan originally sketched)
+- [x] Leave the existing `finally` cleanup of `data/raw_docs/{doc_id}/`
+      unchanged — it's a no-op on success (already saved out via the
+      store) and still deletes properly on failure (nothing saved)
+- [x] Update `delete_document` to also call
+      `await get_raw_document_store().delete(doc_id)`, not just clean up
+      the `raw_docs` staging copy it already handles
+
+## Phase 2 — Serve the stored PDF (backend)
+- [ ] Add `GET /documents/{doc_id}/file` in `app/api/documents.py`,
+      written against `RawDocumentStore` as described above (signed-URL
+      redirect when available, streamed bytes otherwise)
+- [ ] 404 when `store.exists(doc_id)` is `False` (covers documents
+      ingested before this change)
+- [ ] For the local store's streamed-bytes path: confirm chunked
+      `StreamingResponse` is enough for the browser's native viewer to
+      page through a large PDF (no HTTP Range support needed for v1 —
+      that's a `FileResponse`-only feature and only matters if a later
+      local-store optimization swaps to it; not required for this scope)
+
+## Phase 3 — Thread `doc_id` through the citation chain (backend)
+- [ ] `app/graph/context.py`, `build_context()`: add
+      `"doc_id": chunk.metadata.get("doc_id")` to each `sources.append({...})`
+- [ ] `app/api/chat.py`: add `"doc_id": c.get("doc_id")` to the citation
+      dict built just before the `done` SSE payload
+- [ ] No change needed in `generator.py`'s `_resolve_citations` — it
+      already passes source dicts through unchanged
+
+## Phase 4 — Backend tests
+- [ ] `tests/test_rawdocstore.py` (new): `LocalRawDocumentStore` —
+      save/exists/open_stream/delete round-trip against a temp dir
+- [ ] `tests/test_documents_api.py`: `GET /documents/{doc_id}/file` —
+      404 when `store.exists()` is `False`, 200 + correct bytes/
+      content-type when it exists (mock `get_raw_document_store`, same
+      style as the existing `mock_vector_store`/`mock_all_stores` fixtures)
+- [ ] Confirm the new `store.save()` call on success doesn't break
+      `test_a_successful_ingestion_does_not_touch_any_store_directly` —
+      that test's name is specifically about vector/keyword/table/figure
+      stores, not this new one, so it should mock
+      `get_raw_document_store` too rather than hit the real filesystem
+- [ ] Update whatever test covers `build_context()`'s citation shape to
+      expect the new `doc_id` field
+- [ ] `pytest -q` full suite green
+
+## Phase 5 — Frontend types & API helpers
+- [ ] `frontend/lib/types.ts`: add a real `Citation` interface —
+      `{ doc_id: string; doc: string; page: number }` (none exists there
+      today; `CitationChip.tsx` currently defines its own narrower local
+      shape with no `doc_id`)
+- [ ] `frontend/lib/api.ts`: add
+      `documentFileUrl(docId: string, page?: number)` helper, guarding
+      the `page_no` unknown sentinel (`-1`/`null` → omit the `#page=`
+      fragment)
+- [ ] `frontend/hooks/useChatStream.ts`: `citationsWithNum` mapping in
+      the `done` handler also carries `doc_id: c.doc_id`
+
+## Phase 6 — PDF modal component (frontend, new)
+- [ ] `frontend/components/PdfViewerModal.tsx` — props
+      `{ docId: string; page: number; onClose: () => void }`
+- [ ] Overlay + panel, close button, escape-key / backdrop-click to close
+      (match whatever modal pattern already exists elsewhere in the app,
+      if any — check first rather than inventing a second pattern)
+- [ ] `<iframe src={documentFileUrl(docId, page)} />` filling the panel
+
+## Phase 7 — Wire up `CitationChip`
+- [ ] `frontend/components/CitationChip.tsx`: update prop shape to
+      `{ n: number; doc_id: string; doc: string; page: number }`
+- [ ] Change from `<span>` to a `<button>` with `onClick` opening the modal
+- [ ] Degrade gracefully when `doc_id` is missing/falsy (legacy citation
+      from before this feature, or a doc ingested before Phase 1) — render
+      as plain non-clickable text, same pattern `RequestsView` already
+      uses for null `request_id` rows
+- [ ] `frontend/app/globals.css`: modal overlay/panel styles using
+      existing tokens (`var(--surface)`, `var(--border)`,
+      `var(--radius-*)`), plus a clickable-state style for `.citation-chip`
+
+## Phase 8 — Verification
+- [ ] Upload a fresh PDF, confirm `data/documents/{doc_id}/source.pdf`
+      exists after ingestion completes and `data/raw_docs/{doc_id}/` is gone
+- [ ] Ask a question that produces a citation; confirm the SSE `done`
+      payload's citations include a real `doc_id`
+- [ ] Click a citation chip — modal opens, iframe loads the PDF, lands on
+      the correct page (test a citation from page > 1, not just page 1)
+- [ ] Confirm a *failed* ingestion still deletes the raw upload, and
+      `DELETE /documents/{doc_id}` removes `data/documents/{doc_id}/` too
+- [ ] Citation from a document ingested before this change — chip
+      degrades to non-clickable, doesn't 404 the whole page
+- [ ] `pytest -q` and `npx tsc --noEmit` both clean
+
+## Phase 9 — Cloud-ready storage backend (S3 / MinIO) — follow-on, not required for v1
+Not needed for the citation feature itself (`LocalRawDocumentStore`
+covers that completely) — this is about proving the abstraction from
+Phase 1 actually pays off before there's a real cloud migration forcing
+the issue.
+- [ ] `docker-compose.yml` (new to this repo) — a MinIO service exposing
+      an S3-compatible API on localhost, for cost-free local dev/test
+      parity with real AWS S3
+- [ ] `app/providers/rawdocstore/s3_store.py` — `S3RawDocumentStore` using
+      `boto3`; `save`/`open_stream`/`delete`/`exists` against a bucket;
+      `presigned_url` implemented for real (via
+      `generate_presigned_url`), unlike the local store's `None` default
+- [ ] Config: `AWS_ENDPOINT_URL` (set for MinIO in dev, unset for real
+      AWS in prod — `boto3`'s S3 client accepts a custom endpoint, so the
+      same `S3RawDocumentStore` code works against both with zero code
+      changes), plus bucket name / credentials settings
+- [ ] `raw_document_store_provider` setting gains an `s3` option in the
+      enum, wired into `get_raw_document_store()` alongside `local`
+- [ ] Verify against MinIO: upload a doc, confirm it lands in the bucket,
+      confirm `GET /documents/{doc_id}/file` 307-redirects to a working
+      presigned URL instead of streaming bytes through the backend
+- [ ] Verify `/documents/{doc_id}/file`'s endpoint code needed zero
+      changes to support this — that's the actual test of whether Phase 1's
+      abstraction was worth doing
+
+## Deferred / explicitly out of scope
+- Bbox/line-level highlighting within the page — worth revisiting later
+  for table/figure citations specifically, since `docling_parser.py`
+  already computes `bbox` for `ParsedTable`/`ParsedFigure` and just never
+  persists it (`TableRecord`/`FigureRecord`/their SQLite schemas have no
+  bbox column); not worth it for plain text citations, since
+  `TextBlock`/chunks never carry bbox at all today
+- Backfilling PDFs for already-ingested documents — not possible, the
+  original file is gone; only newly-uploaded documents benefit
+- Any new PDF-rendering dependency (`react-pdf`, `pdfjs-dist`) — the
+  browser's native viewer inside an `<iframe>` covers this scope
+
+---
+
+*Check items off as they're completed. Update in place rather than
+creating a new file per session.*

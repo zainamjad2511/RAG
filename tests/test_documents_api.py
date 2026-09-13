@@ -34,8 +34,13 @@ def mock_all_stores():
         patch("app.api.documents.get_keyword_store") as ks,
         patch("app.api.documents.get_table_store") as ts,
         patch("app.api.documents.get_figure_store") as fs,
+        patch("app.config.get_raw_document_store") as raw,
     ):
-        stores = {"vector": vs.return_value, "keyword": ks.return_value, "table": ts.return_value, "figure": fs.return_value}
+        from unittest.mock import AsyncMock
+        raw.return_value.save = AsyncMock()
+        raw.return_value.delete = AsyncMock()
+        raw.return_value.exists = AsyncMock()
+        stores = {"vector": vs.return_value, "keyword": ks.return_value, "table": ts.return_value, "figure": fs.return_value, "raw": raw.return_value}
         yield stores
 
 # A minimal but structurally *real* single-page PDF - not just the "%PDF-"
@@ -119,6 +124,8 @@ def test_a_failed_ingestion_rolls_back_all_four_stores(mock_ledger, mock_all_sto
         run_ingestion_task("doc-x", "/tmp/doc-x.pdf", "doc-x.pdf", "Doc X")
 
     for name, store in mock_all_stores.items():
+        if name == "raw":
+            continue
         store.delete_by_doc.assert_called_once_with("doc-x"), f"{name} store was not rolled back"
 
 
@@ -136,7 +143,9 @@ def test_a_successful_ingestion_does_not_touch_any_store_directly(mock_ledger, m
     with patch("app.api.documents.ingest_document", return_value=(5, 1, 2)):
         run_ingestion_task("doc-x", "/tmp/doc-x.pdf", "doc-x.pdf", "Doc X")
 
-    for store in mock_all_stores.values():
+    for name, store in mock_all_stores.items():
+        if name == "raw":
+            continue
         store.delete_by_doc.assert_not_called()
     mock_ledger.set_status.assert_called_with("doc-x", "doc-x.pdf", "ready")
 

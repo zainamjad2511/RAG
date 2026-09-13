@@ -56,6 +56,12 @@ def run_ingestion_task(doc_id: str, path: str, filename: str, title: str):
         # we need to run it in a new event loop.
         asyncio.run(ingest_document(doc_id, path, title))
 
+        from app.config import get_raw_document_store
+        try:
+            asyncio.run(get_raw_document_store().save(doc_id, Path(path)))
+        except Exception:
+            logger.exception("Failed to persist raw document for doc_id=%s (citation PDF view will be unavailable)", doc_id)
+
         ledger.set_status(doc_id, filename, "ready")
         reset_cache()
     except Exception as e:
@@ -254,6 +260,10 @@ async def delete_document(doc_id: str):
     if doc_dir.exists() and doc_dir.is_dir():
         import shutil
         shutil.rmtree(doc_dir, ignore_errors=True)
+        
+    # 4. Clean up stored raw document
+    from app.config import get_raw_document_store
+    await get_raw_document_store().delete(doc_id)
         
     return {"status": "ok"}
 

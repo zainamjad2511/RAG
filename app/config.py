@@ -20,6 +20,10 @@ class LLMProviderName(str, Enum):
     OPENAI = "openai"
 
 
+class RawDocumentStoreProviderName(str, Enum):
+    LOCAL = "local"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
@@ -76,6 +80,10 @@ class Settings(BaseSettings):
 
     # --- Document parsing (used starting the multi-modal ingestion rebuild) ---
     max_document_size_mb: int = 200
+
+    # --- Raw Document Storage (used for citation navigation) ---
+    raw_document_store_provider: RawDocumentStoreProviderName = RawDocumentStoreProviderName.LOCAL
+    raw_document_store_path: str = "./data/documents"
 
 
 settings = Settings()
@@ -196,3 +204,14 @@ def get_chunker(parsed_document: ParsedDocument):
     if any(block.is_heading for block in parsed_document.text_blocks):
         return HeadingAwareChunker()
     return FallbackChunker()
+
+
+@lru_cache(maxsize=1)
+def get_raw_document_store() -> "RawDocumentStore":
+    from app.providers.rawdocstore.base import RawDocumentStore
+    from app.providers.rawdocstore.local_store import LocalRawDocumentStore
+
+    if settings.raw_document_store_provider == RawDocumentStoreProviderName.LOCAL:
+        return LocalRawDocumentStore(base_dir=settings.raw_document_store_path)
+    
+    raise ValueError(f"Unknown raw_document_store_provider: {settings.raw_document_store_provider}")
