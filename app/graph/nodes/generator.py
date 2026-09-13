@@ -15,7 +15,12 @@ RAG_SYSTEM_PROMPT = (
     "\"employees accrue 0.0923 hours per hour worked [2].\" Only use numbers "
     "that actually appear on an excerpt above - never invent a citation "
     "number, and never state a source filename or page number yourself, "
-    "just the bracketed number."
+    "just the bracketed number.\n\n"
+    "State the answer directly - do not narrate your process (e.g. \"To "
+    "find X, we need to...\", \"Let's calculate...\", \"First, I'll...\"). "
+    "If a calculation is needed, show at most one line of formula and result "
+    "(e.g. \"($85.2B / $383.3B) x 100 = 22.2%\"), not a step-by-step "
+    "derivation."
 )
 
 # Reached only when the orchestrator judged the message to be small talk, so
