@@ -130,6 +130,47 @@ def test_chat_accepts_a_query_at_the_length_limit(mock_graph, mock_log_store):
     assert response.status_code == 200
 
 
+def test_chat_streaming_citations_carry_doc_id(mock_graph, mock_log_store):
+    """doc_id is what lets the frontend fetch GET /documents/{doc_id}/file
+    for a citation - added alongside source_filename/doc_title/page_no in
+    app/api/chat.py's done payload."""
+    async def mock_astream(state, stream_mode):
+        yield ("custom", {"type": "start"})
+        yield (
+            "updates",
+            {
+                "generator": {
+                    "final_response": "Employees accrue PTO [1].",
+                    "citations": [
+                        {
+                            "doc_id": "handbook-abc123",
+                            "source_filename": "handbook.pdf",
+                            "doc_title": "Employee Handbook",
+                            "page_no": 4,
+                        }
+                    ],
+                }
+            },
+        )
+
+    mock_graph.astream = mock_astream
+
+    response = client.post("/chat", json={"query": "How much PTO do I accrue?"})
+
+    content = response.content.decode("utf-8")
+    events = content.strip().split("\n\n")
+    done_data = json.loads(events[-1].split("data: ")[1])
+
+    assert done_data["citations"] == [
+        {
+            "source_filename": "handbook.pdf",
+            "doc_title": "Employee Handbook",
+            "page_no": 4,
+            "doc_id": "handbook-abc123",
+        }
+    ]
+
+
 def test_chat_error(mock_graph, mock_log_store):
     async def mock_astream_error(state, stream_mode):
         raise Exception("Graph failure")

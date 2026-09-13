@@ -113,20 +113,30 @@ payoff, not just following convention for its own sake.
       already passes source dicts through unchanged
 
 ## Phase 4 — Backend tests
-- [ ] `tests/test_rawdocstore.py` (new): `LocalRawDocumentStore` —
-      save/exists/open_stream/delete round-trip against a temp dir
+- [x] `tests/test_rawdocstore.py` (new): `LocalRawDocumentStore` —
+      save/exists/open_stream/delete round-trip against a temp dir, plus
+      move-not-copy, no-collision-between-docs, delete-of-unknown-id, and
+      `presigned_url() is None` for the local backend
 - [x] `tests/test_documents_api.py`: `GET /documents/{doc_id}/file` —
       404 when `store.exists()` is `False`, 200 + correct bytes/
-      content-type when it exists (mock `get_raw_document_store`, same
-      style as the existing `mock_vector_store`/`mock_all_stores` fixtures)
-- [ ] Confirm the new `store.save()` call on success doesn't break
-      `test_a_successful_ingestion_does_not_touch_any_store_directly` —
-      that test's name is specifically about vector/keyword/table/figure
-      stores, not this new one, so it should mock
-      `get_raw_document_store` too rather than hit the real filesystem
-- [x] Update whatever test covers `build_context()`'s citation shape to
-      expect the new `doc_id` field
-- [x] `pytest -q` full suite green
+      content-type when it exists, redirect when `presigned_url()` is set
+      (mocking `get_raw_document_store`, same style as the existing
+      `mock_vector_store`/`mock_all_stores` fixtures)
+- [x] Confirmed the new `store.save()` call on success doesn't break
+      `test_a_successful_ingestion_does_not_touch_any_store_directly` (it
+      already excludes the `"raw"` fixture key) — and added two more:
+      `test_a_successful_ingestion_persists_the_raw_document` (asserts
+      `save()` is actually called) and
+      `test_a_raw_document_save_failure_does_not_roll_back_the_other_stores`
+      / `..._still_marks_the_ledger_ready` (the exception-scope bug found
+      during Phase 1 verification stays fixed)
+- [x] Updated `tests/test_context.py`'s citation-shape test
+      (`test_sources_carry_the_citation_fields`) to expect `doc_id`, and
+      added `test_chat_streaming_citations_carry_doc_id` to
+      `tests/test_chat_api.py` — the one gap flagged during Phase 3
+      verification (no test previously exercised a non-null `doc_id`
+      through the SSE `done` payload)
+- [x] `pytest -q` full suite green — 248 passed (11 new)
 
 ## Phase 5 — Frontend types & API helpers
 - [ ] `frontend/lib/types.ts`: add a real `Citation` interface —

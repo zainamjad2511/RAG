@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -147,6 +149,44 @@ def test_a_successful_ingestion_does_not_touch_any_store_directly(mock_ledger, m
         if name == "raw":
             continue
         store.delete_by_doc.assert_not_called()
+    mock_ledger.set_status.assert_called_with("doc-x", "doc-x.pdf", "ready")
+
+
+def test_a_successful_ingestion_persists_the_raw_document(mock_ledger, mock_all_stores):
+    with patch("app.api.documents.ingest_document", return_value=(5, 1, 2)):
+        run_ingestion_task("doc-x", "/tmp/doc-x.pdf", "doc-x.pdf", "Doc X")
+
+    mock_all_stores["raw"].save.assert_called_once_with("doc-x", Path("/tmp/doc-x.pdf"))
+
+
+# --- raw document store failure isolation -----------------------------------
+#
+# Real bug found in review: get_raw_document_store().save() originally ran
+# inside the same try block as ingest_document(), after the ledger was
+# already marked "ready" - a failure purely in persisting the citation-view
+# PDF (disk full, permission error, ...) would trip the same except branch
+# that handles a genuinely corrupt/failed ingestion, rolling back the four
+# stores that had just succeeded and flipping the ledger back to "failed"
+# over an unrelated, non-critical step.
+
+def test_a_raw_document_save_failure_does_not_roll_back_the_other_stores(mock_ledger, mock_all_stores):
+    mock_all_stores["raw"].save.side_effect = OSError("disk full")
+
+    with patch("app.api.documents.ingest_document", return_value=(5, 1, 2)):
+        run_ingestion_task("doc-x", "/tmp/doc-x.pdf", "doc-x.pdf", "Doc X")
+
+    for name, store in mock_all_stores.items():
+        if name == "raw":
+            continue
+        store.delete_by_doc.assert_not_called()
+
+
+def test_a_raw_document_save_failure_still_marks_the_ledger_ready(mock_ledger, mock_all_stores):
+    mock_all_stores["raw"].save.side_effect = OSError("disk full")
+
+    with patch("app.api.documents.ingest_document", return_value=(5, 1, 2)):
+        run_ingestion_task("doc-x", "/tmp/doc-x.pdf", "doc-x.pdf", "Doc X")
+
     mock_ledger.set_status.assert_called_with("doc-x", "doc-x.pdf", "ready")
 
 
