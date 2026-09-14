@@ -139,15 +139,15 @@ payoff, not just following convention for its own sake.
 - [x] `pytest -q` full suite green — 248 passed (11 new)
 
 ## Phase 5 — Frontend types & API helpers
-- [ ] `frontend/lib/types.ts`: add a real `Citation` interface —
+- [x] `frontend/lib/types.ts`: add a real `Citation` interface —
       `{ doc_id: string; doc: string; page: number }` (none exists there
       today; `CitationChip.tsx` currently defines its own narrower local
       shape with no `doc_id`)
-- [ ] `frontend/lib/api.ts`: add
+- [x] `frontend/lib/api.ts`: add
       `documentFileUrl(docId: string, page?: number)` helper, guarding
       the `page_no` unknown sentinel (`-1`/`null` → omit the `#page=`
       fragment)
-- [ ] `frontend/hooks/useChatStream.ts`: `citationsWithNum` mapping in
+- [x] `frontend/hooks/useChatStream.ts`: `citationsWithNum` mapping in
       the `done` handler also carries `doc_id: c.doc_id`
 
 ## Phase 6 — PDF modal component (frontend, new)

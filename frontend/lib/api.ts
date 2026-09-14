@@ -51,3 +51,11 @@ export function listRequests(limit = 50): Promise<RequestSummary[]> {
 export function getRequestDetail(requestId: string): Promise<RequestDetail> {
   return request<RequestDetail>(`/requests/${requestId}`);
 }
+
+export function documentFileUrl(docId: string, page?: number | null): string {
+  const url = `${API_BASE}/documents/${docId}/file`;
+  if (page != null && page !== -1) {
+    return `${url}#page=${page}`;
+  }
+  return url;
+}

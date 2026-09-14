@@ -68,3 +68,9 @@ export interface RequestDetail extends RequestSummary {
   events: NodeEvent[];
   llm_calls: LlmCall[];
 }
+
+export interface Citation {
+  doc_id: string;
+  doc: string;
+  page: number;
+}
