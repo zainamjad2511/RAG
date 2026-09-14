@@ -151,12 +151,12 @@ payoff, not just following convention for its own sake.
       the `done` handler also carries `doc_id: c.doc_id`
 
 ## Phase 6 — PDF modal component (frontend, new)
-- [ ] `frontend/components/PdfViewerModal.tsx` — props
+- [x] `frontend/components/PdfViewerModal.tsx` — props
       `{ docId: string; page: number; onClose: () => void }`
-- [ ] Overlay + panel, close button, escape-key / backdrop-click to close
+- [x] Overlay + panel, close button, escape-key / backdrop-click to close
       (match whatever modal pattern already exists elsewhere in the app,
       if any — check first rather than inventing a second pattern)
-- [ ] `<iframe src={documentFileUrl(docId, page)} />` filling the panel
+- [x] `<iframe src={documentFileUrl(docId, page)} />` filling the panel
 
 ## Phase 7 — Wire up `CitationChip`
 - [ ] `frontend/components/CitationChip.tsx`: update prop shape to
