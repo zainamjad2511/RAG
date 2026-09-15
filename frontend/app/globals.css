@@ -372,7 +372,8 @@ svg { display: block; flex-shrink: 0; }
   cursor: pointer;
   transition: all 0.15s ease;
 }
-.citation-chip:hover { border-color: var(--border-strong); color: var(--text); background: var(--surface); }
+.citation-chip.interactive:hover { border-color: var(--border-strong); color: var(--text); background: var(--surface); }
+.citation-chip.legacy { cursor: default; }
 .citation-chip .num {
   display: grid; place-items: center;
   width: 18px; height: 18px;

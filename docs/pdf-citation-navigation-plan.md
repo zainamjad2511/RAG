@@ -159,14 +159,14 @@ payoff, not just following convention for its own sake.
 - [x] `<iframe src={documentFileUrl(docId, page)} />` filling the panel
 
 ## Phase 7 — Wire up `CitationChip`
-- [ ] `frontend/components/CitationChip.tsx`: update prop shape to
+- [x] `frontend/components/CitationChip.tsx`: update prop shape to
       `{ n: number; doc_id: string; doc: string; page: number }`
-- [ ] Change from `<span>` to a `<button>` with `onClick` opening the modal
-- [ ] Degrade gracefully when `doc_id` is missing/falsy (legacy citation
+- [x] Change from `<span>` to a `<button>` with `onClick` opening the modal
+- [x] Degrade gracefully when `doc_id` is missing/falsy (legacy citation
       from before this feature, or a doc ingested before Phase 1) — render
       as plain non-clickable text, same pattern `RequestsView` already
       uses for null `request_id` rows
-- [ ] `frontend/app/globals.css`: modal overlay/panel styles using
+- [x] `frontend/app/globals.css`: modal overlay/panel styles using
       existing tokens (`var(--surface)`, `var(--border)`,
       `var(--radius-*)`), plus a clickable-state style for `.citation-chip`
 
