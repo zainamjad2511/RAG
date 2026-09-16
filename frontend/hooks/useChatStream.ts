@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback } from "react";
 import type { Citation } from "../lib/types";
+import { mapRawCitations } from "../lib/citations";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
@@ -107,12 +108,7 @@ export function useChatStream() {
                 }));
               } else if (eventType === "done") {
                 const data = JSON.parse(eventData);
-                const citationsWithNum = data.citations.map((c: { doc_title?: string; source_filename?: string; page_no?: number, doc_id?: string }, i: number) => ({
-                  n: i + 1,
-                  doc: c.doc_title || c.source_filename,
-                  page: c.page_no,
-                  doc_id: c.doc_id,
-                }));
+                const citationsWithNum = mapRawCitations(data.citations) || [];
 
                 setStreamingMessage(prev => ({
                   ...prev,

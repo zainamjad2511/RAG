@@ -109,8 +109,18 @@ async def chat(request: ChatRequest, fastapi_request: Request):
                 total_ms = (time.perf_counter() - t_start) * 1000
                 answer = final_state.get("final_response", "")
                 
+                citations = [
+                    {
+                        "source_filename": c.get("source_filename"),
+                        "doc_title": c.get("doc_title"),
+                        "page_no": c.get("page_no"),
+                        "doc_id": c.get("doc_id"),
+                    }
+                    for c in final_state.get("citations", [])
+                ]
+                
                 log_store.add_message(session_id, "user", request.query)
-                log_store.add_message(session_id, "assistant", answer)
+                log_store.add_message(session_id, "assistant", answer, citations=citations)
 
                 log_store.log_request(
                     RequestLog(
@@ -140,15 +150,6 @@ async def chat(request: ChatRequest, fastapi_request: Request):
                     answer == FALLBACK_MESSAGE,
                 )
 
-                citations = [
-                    {
-                        "source_filename": c.get("source_filename"),
-                        "doc_title": c.get("doc_title"),
-                        "page_no": c.get("page_no"),
-                        "doc_id": c.get("doc_id"),
-                    }
-                    for c in final_state.get("citations", [])
-                ]
                 done_payload = {
                     "answer": answer,
                     "citations": citations,

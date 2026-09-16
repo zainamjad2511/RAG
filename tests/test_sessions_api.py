@@ -32,13 +32,14 @@ def test_list_sessions(mock_log_store):
 def test_get_session(mock_log_store):
     mock_log_store.get_history.return_value = [
         Message(role="user", content="Hi"),
-        Message(role="assistant", content="Hello"),
+        Message(role="assistant", content="Hello", citations=[{"doc_id": "123"}]),
     ]
     response = client.get("/sessions/1")
     assert response.status_code == 200
     data = response.json()
     assert len(data) == 2
-    assert data[0] == {"role": "user", "content": "Hi"}
+    assert data[0] == {"role": "user", "content": "Hi", "citations": None}
+    assert data[1] == {"role": "assistant", "content": "Hello", "citations": [{"doc_id": "123"}]}
 
 
 def test_get_session_uses_a_high_limit_not_the_query_rewriters_recency_window(mock_log_store):

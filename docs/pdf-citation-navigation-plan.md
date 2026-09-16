@@ -225,15 +225,15 @@ loses them, because they were never actually saved. This phase fixes it
 at the root.
 
 ### `app/providers/logstore/sqlite_store.py`
-- [ ] `SCHEMA`: add `citations_json TEXT` to the `messages` table (new
+- [x] `SCHEMA`: add `citations_json TEXT` to the `messages` table (new
       installs get it from the start)
-- [ ] Guarded migration for existing databases, same pattern as the
+- [x] Guarded migration for existing databases, same pattern as the
       existing `request_logs.request_id` one:
       `ALTER TABLE messages ADD COLUMN citations_json TEXT` wrapped in
       `try/except sqlite3.OperationalError`
-- [ ] `add_message()`: new `citations: list[dict] | None = None` param,
+- [x] `add_message()`: new `citations: list[dict] | None = None` param,
       `json.dumps(citations) if citations else None` into the new column
-- [ ] `get_history()`: select the new column too, `json.loads(...)` when
+- [x] `get_history()`: select the new column too, `json.loads(...)` when
       not null, include as `Message`'s `citations` field. Deliberately
       not a separate `get_display_history()` method — `Message` is a
       dict-style `TypedDict` and both existing consumers
@@ -243,47 +243,47 @@ at the root.
       surface for that
 
 ### `app/graph/state.py`
-- [ ] `Message` TypedDict: add `citations: list[dict] | None` field
+- [x] `Message` TypedDict: add `citations: list[dict] | None` field
 
 ### `app/providers/logstore/base.py`
-- [ ] `LogStore.add_message()` abstract signature: add the same
+- [x] `LogStore.add_message()` abstract signature: add the same
       `citations: list[dict] | None = None` param
 
 ### `app/api/chat.py`
-- [ ] Move the existing `citations = [...]` list-comprehension (currently
+- [x] Move the existing `citations = [...]` list-comprehension (currently
       built just before `done_payload`) to run *before* the
       `log_store.add_message(session_id, "assistant", answer)` call, and
       pass `citations=citations` into that call — reusing the same list
       for both persistence and the SSE payload rather than building it twice
 
 ### `app/api/sessions.py`
-- [ ] `MessageOut` Pydantic model: add `citations: list[dict] | None = None`
-- [ ] `get_session()`: include `"citations": m.get("citations")` in the
+- [x] `MessageOut` Pydantic model: add `citations: list[dict] | None = None`
+- [x] `get_session()`: include `"citations": m.get("citations")` in the
       returned dicts
 
 ### Backend tests
-- [ ] `sqlite_store` round-trip: `add_message(..., citations=[...])` then
+- [x] `sqlite_store` round-trip: `add_message(..., citations=[...])` then
       `get_history()` returns them back intact
-- [ ] Migration idempotency: `ALTER TABLE messages ADD COLUMN` doesn't
+- [x] Migration idempotency: `ALTER TABLE messages ADD COLUMN` doesn't
       crash against a pre-existing (pre-migration) database on second
       startup — same shape as the existing `request_logs` migration test.
-- [ ] `GET /sessions/{id}` test asserting a message's `citations` field
+- [x] `GET /sessions/{id}` test asserting a message's `citations` field
       round-trips through the API
 
 ### Frontend
-- [ ] `lib/types.ts`: `MessageOut` gains `citations?: RawCitation[] | null`
+- [x] `lib/types.ts`: `MessageOut` gains `citations?: RawCitation[] | null`
       (the backend's raw shape — `source_filename`/`doc_title`/`page_no`/
       `doc_id` — distinct from the display shape `{n, doc, page, doc_id}`
       `DisplayMessage`/`StreamMessage` already use)
-- [ ] Extract the citation-shape mapping already duplicated inline in
+- [x] Extract the citation-shape mapping already duplicated inline in
       `useChatStream.ts`'s `done` handler into a shared helper (e.g.
       `lib/citations.ts`), so both the live SSE path and history loaded
       from `GET /sessions/{id}` map raw backend citations to display
       shape the same way instead of drifting
-- [ ] `app/page.tsx`: every `getSessionMessages(...)` call site (mount
+- [x] `app/page.tsx`: every `getSessionMessages(...)` call site (mount
       restore, session switch, post-turn refetch) runs messages through
       that mapper before `setActiveMessages`
-- [ ] Once this lands, the Phase-8-era "re-attach citations from the live
+- [x] Once this lands, the Phase-8-era "re-attach citations from the live
       turn after refetch" patch in `handleChatSubmit` becomes redundant —
       the refetched `msgs` will already carry correct citations straight
       from the backend. Remove it rather than leave two sources of truth
@@ -291,31 +291,175 @@ at the root.
       persisted mapping ever diverge)
 
 ### Verification
-- [ ] Ask a question that produces a citation, confirm the chip appears
+- [x] Ask a question that produces a citation, confirm the chip appears
       (already working post-patch)
-- [ ] Reload the page — chip must still be there (the actual regression
+- [x] Reload the page — chip must still be there (the actual regression
       this phase fixes)
-- [ ] Switch to a different session in the sidebar, then switch back —
+- [x] Switch to a different session in the sidebar, then switch back —
       chip still there
-- [ ] Restart the backend against the existing `data/agentic_rag.db`
+- [x] Restart the backend against the existing `data/agentic_rag.db`
       (don't delete it) — confirm no crash, the `ALTER TABLE` migration
       is a no-op on a database that already has the column
-- [ ] A message sent *before* this migration (no `citations_json` row)
+- [x] A message sent *before* this migration (no `citations_json` row)
       loads with `citations: null` / no chip — degrades the same way a
       pre-Phase-1 document already does, not an error
+- [x] `pytest -q` and `npx tsc --noEmit` both clean
+
+## Phase 11 — Bbox provenance: capture + persist (backend)
+
+Supersedes the old "Deferred" bbox note below. Decided 2026-09-16, after
+actually comparing it against client-side text-matching as the way to
+locate a citation precisely on its page (the alternative considered and
+rejected - see conversation history around this date for the full
+reasoning): **bbox, uniformly, for every citation type - no text-search
+fallback.** Two things settled that:
+
+- Confirmed live that `chunker.chunk(parsed, embed_text_by_id)`
+  (`app/ingestion/pipeline.py:110`) splices each table's LLM-written
+  summary and each figure's LLM-written caption directly into the chunk's
+  word stream *before* embedding (`embed_text_by_id[table.id] =
+  f"{summary} {row_label_text}".strip()`, `pipeline.py:78`/`104`) - so
+  `chunk.text` itself, not just `context_piece()`'s later injection, is a
+  genuine mix of real PDF words and LLM-authored text for any chunk
+  touching a table/figure. Text-matching against the rendered page would
+  reliably fail for exactly the citations people most want to verify
+  precisely (numbers pulled from tables). A single deterministic
+  mechanism beats a hybrid with two different reliability profiles.
+- We're in development - no constraint to keep this working against
+  already-ingested documents. Re-ingesting to get bbox is fine, which
+  removes text-matching's one genuine advantage (works retroactively).
+
+**Sequencing**: this phase assumes Phase 10 (citation persistence) has
+already landed. Bbox becomes one more field inside the citation dict
+Phase 10 persists to `messages.citations_json` - no second migration,
+and no "citations work but their bbox vanishes on reload" gap to worry
+about.
+
+**What gets highlighted**: the full bbox extent of the cited chunk's
+region(s) on the page - not a sub-chunk sentence, since nothing tracks
+finer-than-chunk granularity and the citation itself is chunk-level.
+
+### `app/providers/documentparser/docling_parser.py`
+- [ ] Stop discarding `_bbox` for plain text items (currently thrown away
+      at the two `_provenance(item)` call sites for section headers and
+      body text, around lines 208/215) - `_provenance()` already computes
+      it uniformly for every Docling item type, table/figure/text alike
+- [ ] `TextBlock` (`app/providers/documentparser/base.py`): add
+      `bbox: tuple[float, float, float, float] | None = None`, matching
+      the field `ParsedTable`/`ParsedFigure` already have
+- [ ] **First real verification task, before anything else in this
+      phase**: confirm Docling's bbox coordinate origin empirically
+      (top-left vs. bottom-left/PDF-style) against a real parsed page -
+      this determines the axis-flip math Phase 12's highlight overlay
+      needs, and getting it wrong is the one bug a unit test on raw
+      numbers won't catch (only a rendered, eyeballed highlight will) -
+      confirm it here anyway with a small script/test asserting bbox
+      values against a known element's expected position, cheaper than
+      discovering it's wrong after Phase 12's UI is built
+
+### `app/ingestion/chunker.py`
+- [ ] `_chunk_record()`: add a `bboxes: list[tuple[float, float, float,
+      float]]` field, alongside the existing `table_ids`/`figure_ids` -
+      accumulate every contributing `TextBlock`'s bbox as words get
+      merged into `current_words`, same lifecycle as `current_table_ids`/
+      `current_figure_ids` (reset on `flush()`, appended on each
+      consumed block) - a list because one chunk can span several source
+      text blocks and occasionally a page boundary (the chunker's own
+      existing comment already flags page-straddling as an approximation
+      - bboxes make that concrete instead of silently imprecise)
+- [ ] `HeadingAwareChunker.chunk()`: thread `bboxes` through the same way
+      `page_no` already is
+
+### `app/providers/tablestore/base.py` + `sqlite_store.py`
+### `app/providers/figurestore/base.py` + `sqlite_store.py`
+- [ ] Add a `bbox` column to `TableRecord`/`FigureRecord` and their
+      schemas - the parser already computes `ParsedTable.bbox`/
+      `ParsedFigure.bbox`, `pipeline.py` just never reads it
+      (`pipeline.py:68-76`/`93-103` only forward `page_no`) - forward
+      `bbox` too
+
+### `app/ingestion/pipeline.py`
+- [ ] Chunk metadata dict (`pipeline.py:147-156`): add `"bboxes":
+      json.dumps(c["bboxes"])` - Chroma metadata values must be scalar,
+      so a list needs JSON-encoding same as any other multi-value field
+      here would
+
+### `app/graph/context.py`
+- [ ] `build_context()`: add `"bbox": chunk.metadata.get("bboxes")` (
+      decoded) to each `sources.append({...})` entry, alongside `doc_id`/
+      `page_no` - `None`/empty when a chunk predates this phase or bbox
+      genuinely wasn't available for some element
+- [ ] For `ref_table_id`/`ref_figure_id` citations (a chunk that
+      *references* a table/figure without embedding it - see
+      `context_piece()`'s docstring), prefer that table/figure's own
+      `bbox` over the citing chunk's - it's the more precise, correct
+      region to highlight, and it's exactly the case Phase 11 makes
+      available by persisting `TableRecord`/`FigureRecord.bbox`
+
+### `app/api/chat.py`
+- [ ] Add `"bbox": c.get("bbox")` to the citation dict built before the
+      `done` SSE payload (and, once Phase 10 lands, the same dict
+      `add_message()` persists) - same pattern as `doc_id` in Phase 3
+
+### Backend tests
+- [ ] `docling_parser.py`: a real parsed test PDF's plain text item has a
+      non-null, plausible `bbox` (this is also where the coordinate
+      origin gets nailed down empirically, per the task above)
+- [ ] `chunker.py`: a chunk spanning two source text blocks ends up with
+      two entries in `bboxes`, in order
+- [ ] `context.py`: `build_context()` test extended (same file/pattern as
+      `test_sources_carry_the_citation_fields` from Phase 3) to assert
+      `bbox` round-trips into `sources`
+- [ ] `pytest -q` full suite green
+
+## Phase 12 — Render the highlight (frontend)
+
+Depends on Phase 11 (bbox data has to exist and reach the citation
+payload before there's anything to draw) and Phase 10 (so it survives
+reload same as the rest of the citation).
+
+- [ ] Add `pdfjs-dist` (or `react-pdf`, a thin wrapper over it) to
+      `frontend/package.json` - replaces the plain `<iframe>` in
+      `PdfViewerModal.tsx`, since overlaying anything on top of the
+      browser's native PDF viewer isn't possible from the embedding page
+      no matter which locating strategy is used
+- [ ] `PdfViewerModal.tsx`: render the cited page via `pdfjs-dist` onto a
+      canvas, sized/scaled the same way the current `.pdf-iframe` fills
+      the panel
+- [ ] Convert each `bbox` tuple to on-screen pixel coordinates, scaled to
+      the rendered page size, applying whatever axis conversion Phase
+      11's coordinate-origin verification determined - draw as an
+      absolutely-positioned overlay `<div>` (or an SVG rect) over the
+      canvas, one per bbox entry when a chunk's citation has several
+- [ ] Graceful fallback when `bbox` is null/empty on a citation (parser
+      genuinely couldn't provide one for some element, or a rare edge
+      case) - page-level jump only, i.e. today's behavior, not an error
+      state
+- [ ] Keep the existing availability check (`PdfViewerModal`'s
+      GET-then-cancel probe from Phase 8's fix) before attempting to
+      render anything - a document with no stored PDF still shows the
+      "source PDF isn't available" message, unchanged
+- [ ] `npx tsc --noEmit` and `npm run lint` both clean
+
+### Verification
+- [ ] Ask a question that cites a table (a numeric/financial question
+      against the 10-K works well for this) - confirm the highlight lands
+      on the actual table region, not just the right page
+- [ ] Ask a question that cites plain narrative text - confirm the
+      highlight lands on the actual cited paragraph
+- [ ] A citation whose chunk spans two text blocks - confirm both
+      regions get highlighted, not just one
+- [ ] Re-ingest a document, confirm bbox survives a full ingest →
+      retrieve → cite → highlight round trip end to end
 - [ ] `pytest -q` and `npx tsc --noEmit` both clean
 
 ## Deferred / explicitly out of scope
-- Bbox/line-level highlighting within the page — worth revisiting later
-  for table/figure citations specifically, since `docling_parser.py`
-  already computes `bbox` for `ParsedTable`/`ParsedFigure` and just never
-  persists it (`TableRecord`/`FigureRecord`/their SQLite schemas have no
-  bbox column); not worth it for plain text citations, since
-  `TextBlock`/chunks never carry bbox at all today
-- Backfilling PDFs for already-ingested documents — not possible, the
+- Backfilling PDFs for already-ingested documents - not possible, the
   original file is gone; only newly-uploaded documents benefit
-- Any new PDF-rendering dependency (`react-pdf`, `pdfjs-dist`) — the
-  browser's native viewer inside an `<iframe>` covers this scope
+- Client-side text-matching as a highlight-location strategy - considered
+  and rejected in favor of uniform bbox (see Phase 11's rationale) -
+  worth remembering *why*, not just that it was rejected, if this ever
+  comes up again
 
 ---
 

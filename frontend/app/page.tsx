@@ -10,6 +10,7 @@ import { useSessions } from "@/hooks/useSessions";
 import { useDocuments } from "@/hooks/useDocuments";
 import { useChatStream } from "@/hooks/useChatStream";
 import { getSessionMessages } from "@/lib/api";
+import { mapRawCitations } from "@/lib/citations";
 import type { DisplayMessage } from "@/lib/types";
 
 type View = "chat" | "empty" | "docs" | "requests";
@@ -38,7 +39,7 @@ export default function Home() {
       setView("chat");
       setMessagesLoading(true);
       getSessionMessages(saved)
-        .then(msgs => setActiveMessages(msgs))
+        .then(msgs => setActiveMessages(msgs.map(m => ({ ...m, citations: mapRawCitations(m.citations) }))))
         .catch(e => setMessagesError(e instanceof Error ? e.message : "Failed to load"))
         .finally(() => setMessagesLoading(false));
     }
@@ -70,7 +71,8 @@ export default function Home() {
     setMessagesLoading(true);
     setMessagesError(null);
     try {
-      setActiveMessages(await getSessionMessages(id));
+      const msgs = await getSessionMessages(id);
+      setActiveMessages(msgs.map(m => ({ ...m, citations: mapRawCitations(m.citations) })));
     } catch (e) {
       setMessagesError(e instanceof Error ? e.message : "Failed to load conversation");
     } finally {
@@ -118,7 +120,7 @@ export default function Home() {
     // Instantly append user's query to active messages so it renders
     setActiveMessages(prev => [...prev, { role: "user", content: query }]);
 
-    ask(query, activeSessionId || undefined, (newSessionId, citations) => {
+    ask(query, activeSessionId || undefined, (newSessionId) => {
       refreshSessions();
       if (!activeSessionId) {
         setActiveSessionId(newSessionId);
@@ -129,15 +131,7 @@ export default function Home() {
       // for exact parity with the backend representation.
       getSessionMessages(newSessionId)
         .then(msgs => {
-          // GET /sessions/{id} never persists citations (role/content
-          // only) - re-fetching for parity would otherwise silently wipe
-          // out the citations this same turn just streamed in seconds
-          // ago. Re-attach them to the last (just-finished) message here,
-          // since this is the one place that still has them in memory.
-          const withCitations: DisplayMessage[] = msgs.map((m, i) =>
-            i === msgs.length - 1 && m.role === "assistant" ? { ...m, citations } : m
-          );
-          setActiveMessages(withCitations);
+          setActiveMessages(msgs.map(m => ({ ...m, citations: mapRawCitations(m.citations) })));
           // The just-finished turn is now the persisted copy above - clear
           // the streaming one so it doesn't render a second time underneath it.
           resetStream();

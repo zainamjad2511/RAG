@@ -29,7 +29,7 @@ class LogStore(ABC):
     pattern as every other provider in this app."""
 
     @abstractmethod
-    def add_message(self, session_id: str, role: str, content: str) -> None:
+    def add_message(self, session_id: str, role: str, content: str, citations: list[dict] | None = None) -> None:
         raise NotImplementedError
 
     @abstractmethod

@@ -14,6 +14,7 @@ class SessionSummary(BaseModel):
 class MessageOut(BaseModel):
     role: str
     content: str
+    citations: list[dict] | None = None
 
 @router.get("/sessions", response_model=list[SessionSummary])
 async def get_sessions():
@@ -27,7 +28,7 @@ async def get_session(session_id: str):
     # internally for the query rewriter - this is "show me the whole
     # conversation in the UI", a different job with a different limit.
     history = log_store.get_history(session_id, limit=200)
-    return [{"role": m["role"], "content": m["content"]} for m in history]
+    return [{"role": m["role"], "content": m["content"], "citations": m.get("citations")} for m in history]
 
 @router.delete("/sessions/{session_id}")
 async def delete_session(session_id: str):

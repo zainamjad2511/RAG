@@ -98,3 +98,20 @@ def test_missing_title_falls_back_to_a_placeholder():
 
 def test_empty_string_title_falls_back_to_a_placeholder():
     assert _truncate_title("") == "New conversation"
+
+
+def test_sqlite_round_trip_for_citations(tmp_path):
+    s = store(tmp_path)
+    citations = [{"doc_id": "123", "doc": "test", "page": 1}]
+    s.add_message("a", "assistant", "Answer with citation", citations=citations)
+    
+    history = s.get_history("a")
+    assert len(history) == 1
+    assert history[0]["content"] == "Answer with citation"
+    assert history[0].get("citations") == citations
+
+
+def test_migration_idempotency_for_citations(tmp_path):
+    db_path = str(tmp_path / "log.db")
+    SQLiteLogStore(db_path=db_path)
+    SQLiteLogStore(db_path=db_path)

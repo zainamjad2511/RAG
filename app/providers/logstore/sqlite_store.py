@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS messages (
     session_id TEXT NOT NULL,
     role TEXT NOT NULL,
     content TEXT NOT NULL,
+    citations_json TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id);
@@ -106,21 +107,35 @@ class SQLiteLogStore(LogStore):
             self._conn.execute("ALTER TABLE request_logs ADD COLUMN request_id TEXT")
         except sqlite3.OperationalError:
             pass
+        try:
+            self._conn.execute("ALTER TABLE messages ADD COLUMN citations_json TEXT")
+        except sqlite3.OperationalError:
+            pass
         self._conn.commit()
 
-    def add_message(self, session_id: str, role: str, content: str) -> None:
+    def add_message(self, session_id: str, role: str, content: str, citations: list[dict] | None = None) -> None:
+        citations_json = json.dumps(citations) if citations else None
         self._conn.execute(
-            "INSERT INTO messages (session_id, role, content) VALUES (?, ?, ?)",
-            (session_id, role, content),
+            "INSERT INTO messages (session_id, role, content, citations_json) VALUES (?, ?, ?, ?)",
+            (session_id, role, content, citations_json),
         )
         self._conn.commit()
 
     def get_history(self, session_id: str, limit: int = 10) -> list[Message]:
         rows = self._conn.execute(
-            "SELECT role, content FROM messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+            "SELECT role, content, citations_json FROM messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
             (session_id, limit),
         ).fetchall()
-        return [Message(role=role, content=content) for role, content in reversed(rows)]
+        
+        result = []
+        for role, content, citations_json in reversed(rows):
+            msg: Message = {"role": role, "content": content}
+            if citations_json:
+                msg["citations"] = json.loads(citations_json)
+            else:
+                msg["citations"] = None
+            result.append(msg)
+        return result
 
     def log_request(self, log: RequestLog) -> None:
         self._conn.execute(

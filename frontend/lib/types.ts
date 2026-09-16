@@ -8,9 +8,17 @@ export interface SessionSummary {
   message_count: number;
 }
 
+export interface RawCitation {
+  source_filename?: string;
+  doc_title?: string;
+  page_no?: number;
+  doc_id?: string;
+}
+
 export interface MessageOut {
   role: "user" | "assistant";
   content: string;
+  citations?: RawCitation[] | null;
 }
 
 export type DocumentStatus = "processing" | "ready" | "failed";

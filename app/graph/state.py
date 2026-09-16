@@ -1,4 +1,4 @@
-from typing import TypedDict
+from typing import TypedDict, NotRequired
 
 from app.providers.vectorstore.base import RetrievedChunk
 
@@ -6,6 +6,7 @@ from app.providers.vectorstore.base import RetrievedChunk
 class Message(TypedDict):
     role: str
     content: str
+    citations: NotRequired[list[dict] | None]
 
 
 class GraphState(TypedDict):
