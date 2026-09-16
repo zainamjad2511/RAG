@@ -17,7 +17,7 @@ from app.ingestion.chunker import (
 )
 from app.providers.documentparser.base import ParsedDocument, TextBlock
 
-CHUNK_KEYS = {"text", "table_ids", "figure_ids", "parent_section_id", "page_no"}
+CHUNK_KEYS = {"text", "table_ids", "figure_ids", "parent_section_id", "page_no", "bboxes"}
 
 
 def flat_doc(text: str) -> ParsedDocument:
@@ -56,6 +56,7 @@ def test_fallback_reports_none_rather_than_omitting_keys():
 
     assert chunks[0]["parent_section_id"] is None
     assert chunks[0]["page_no"] is None
+    assert chunks[0]["bboxes"] is None
 
 
 # --- the one-asset-per-chunk safety property ----------------------------
@@ -161,6 +162,16 @@ def test_overlap_never_crosses_a_heading_boundary():
 
     second = next(c for c in chunks if c["parent_section_id"] == "Section Two")
     assert "a29" not in second["text"]
+
+
+def test_heading_aware_collects_bboxes_from_multiple_blocks():
+    doc = block_doc(
+        TextBlock(text="block one", page_no=1, bbox=(1, 2, 3, 4)),
+        TextBlock(text="block two", page_no=1, bbox=(5, 6, 7, 8)),
+    )
+    chunks = HeadingAwareChunker().chunk(doc, {}, chunk_size=200)
+    assert len(chunks) == 1
+    assert chunks[0]["bboxes"] == [(1, 2, 3, 4), (5, 6, 7, 8)]
 
 
 # --- page provenance ----------------------------------------------------

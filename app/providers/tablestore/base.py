@@ -13,6 +13,7 @@ class TableRecord:
     # ref_table_id citation back to "Source: filename, page N" even when
     # this table isn't the chunk directly retrieved.
     page_no: int | None = None
+    bbox: tuple[float, float, float, float] | None = None
 
 
 class TableStore(ABC):

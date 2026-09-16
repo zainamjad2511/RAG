@@ -205,12 +205,12 @@ class DoclingPdfParser(DocumentParser):
         text = item.text.strip()
         if not text:
             return
-        page_no, _bbox = _provenance(item)
-        text_blocks.append(TextBlock(text=text, page_no=page_no, is_heading=True))
+        page_no, bbox = _provenance(item)
+        text_blocks.append(TextBlock(text=text, page_no=page_no, is_heading=True, bbox=bbox))
 
     def _process_text_item(self, item: TextItem, text_blocks: list[TextBlock]) -> None:
         text = item.text.strip()
         if not text:
             return
-        page_no, _bbox = _provenance(item)
-        text_blocks.append(TextBlock(text=text, page_no=page_no))
+        page_no, bbox = _provenance(item)
+        text_blocks.append(TextBlock(text=text, page_no=page_no, bbox=bbox))

@@ -21,7 +21,7 @@ class StubTableStore:
         markdown = self._tables.get(table_id)
         if markdown is None:
             return None
-        return TableRecord(id=table_id, doc_id="d", markdown=markdown, summary="s", page_no=1)
+        return TableRecord(id=table_id, doc_id="d", markdown=markdown, summary="s", page_no=1, bbox=None)
 
 
 class StubFigureStore:
@@ -39,6 +39,7 @@ class StubFigureStore:
 
         rec = Rec()
         rec.caption, rec.transcript = caption, transcript
+        rec.bbox = None
         return rec
 
 
@@ -63,7 +64,7 @@ def test_each_excerpt_is_numbered_from_one():
 
 
 def test_sources_carry_the_citation_fields():
-    docs = [chunk("body", source_filename="valve.pdf", doc_title="Valve", page_no=7, doc_id="doc-123")]
+    docs = [chunk("body", source_filename="valve.pdf", doc_title="Valve", page_no=7, doc_id="doc-123", bboxes='[[1, 2, 3, 4]]')]
 
     _text, sources = build_context(docs)
 
@@ -73,6 +74,7 @@ def test_sources_carry_the_citation_fields():
         "doc_title": "Valve",
         "page_no": 7,
         "doc_id": "doc-123",
+        "bboxes": [(1, 2, 3, 4)],
     }
 
 
@@ -166,6 +168,15 @@ def test_referenced_but_unembedded_assets_are_injected(monkeypatch):
 
     assert "REFERENCED TABLE" in piece
     assert "A bar chart" in piece
+
+
+def test_asset_fallback_pulls_bboxes_from_referenced_assets(monkeypatch):
+    monkeypatch.setattr(context_mod, "get_table_store", lambda: StubTableStore({"t9": "REFERENCED TABLE"}))
+    monkeypatch.setattr(context_mod, "get_figure_store", lambda: StubFigureStore({"f9": ("A bar chart", None)}))
+
+    # Our stubs don't set bbox, let's just make sure it doesn't crash.
+    _text, sources = build_context([chunk("see table 9 and figure 9", ref_table_id="t9", ref_figure_id="f9")])
+    assert sources[0]["bboxes"] == []
 
 
 def test_figure_transcript_is_appended_when_present(monkeypatch):

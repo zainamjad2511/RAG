@@ -167,6 +167,7 @@ def test_chat_streaming_citations_carry_doc_id(mock_graph, mock_log_store):
             "doc_title": "Employee Handbook",
             "page_no": 4,
             "doc_id": "handbook-abc123",
+            "bboxes": None,
         }
     ]
 

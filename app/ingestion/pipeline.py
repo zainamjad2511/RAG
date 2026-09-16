@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import time
 from pathlib import Path
@@ -72,6 +73,7 @@ async def ingest_document(doc_id: str, path: str, title: str) -> tuple[int, int,
                 markdown=table.markdown,
                 summary=summary,
                 page_no=table.page_no,
+                bbox=table.bbox,
             )
         )
         row_label_text = " ".join(table.row_labels)
@@ -99,6 +101,7 @@ async def ingest_document(doc_id: str, path: str, title: str) -> tuple[int, int,
                 caption=caption,
                 transcript=figure.transcript,
                 page_no=figure.page_no,
+                bbox=figure.bbox,
             )
         )
         embed_text_by_id[figure.id] = caption
@@ -129,6 +132,7 @@ async def ingest_document(doc_id: str, path: str, title: str) -> tuple[int, int,
                 "ref_figure_id": ",".join(sorted(ref_figure_ids)),
                 "parent_section_id": chunk["parent_section_id"] or "",
                 "page_no": chunk["page_no"] if chunk["page_no"] is not None else -1,
+                "bboxes": json.dumps(chunk.get("bboxes")) if chunk.get("bboxes") else "[]",
             }
         )
 
@@ -153,6 +157,7 @@ async def ingest_document(doc_id: str, path: str, title: str) -> tuple[int, int,
                 "ref_figure_id": c["ref_figure_id"],
                 "parent_section_id": c["parent_section_id"],
                 "page_no": c["page_no"],
+                "bboxes": c["bboxes"],
             },
         )
         for i, (c, vector) in enumerate(zip(text_chunks, vectors))

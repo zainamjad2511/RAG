@@ -17,6 +17,7 @@ class FigureRecord:
     # Source page, when the parser can supply one - same citation rationale
     # as TableRecord.page_no.
     page_no: int | None = None
+    bbox: tuple[float, float, float, float] | None = None
 
 
 class FigureStore(ABC):

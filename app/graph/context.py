@@ -5,6 +5,8 @@ sufficiency against incomplete context (a chunk that just references a
 table, with no numbers) and reject it even when the generator would have
 had everything it needed - exactly the bug this was split out to fix."""
 
+import json
+
 from app.config import get_figure_store, get_table_store
 
 
@@ -90,6 +92,30 @@ def build_context(retrieved_docs: list, max_words: int = 2000) -> tuple[str, lis
             break
         index = len(pieces) + 1
         pieces.append(f"[{index}] {piece}")
+        bboxes = json.loads(chunk.metadata.get("bboxes")) if chunk.metadata.get("bboxes") else []
+        
+        ref_table_ids = _split_ids(chunk, "ref_table_id")
+        if ref_table_ids:
+            table_store = get_table_store()
+            for tid in ref_table_ids:
+                if t := table_store.get(tid):
+                    if t.bbox:
+                        bboxes.append(t.bbox)
+                        
+        ref_figure_ids = _split_ids(chunk, "ref_figure_id")
+        if ref_figure_ids:
+            figure_store = get_figure_store()
+            for fid in ref_figure_ids:
+                if f := figure_store.get(fid):
+                    if f.bbox:
+                        bboxes.append(f.bbox)
+                        
+        unique_bboxes = []
+        for b in bboxes:
+            tb = tuple(b)
+            if tb not in unique_bboxes:
+                unique_bboxes.append(tb)
+
         sources.append(
             {
                 "index": index,
@@ -97,6 +123,7 @@ def build_context(retrieved_docs: list, max_words: int = 2000) -> tuple[str, lis
                 "doc_title": chunk.metadata.get("doc_title"),
                 "page_no": chunk.metadata.get("page_no"),
                 "doc_id": chunk.metadata.get("doc_id"),
+                "bboxes": unique_bboxes,
             }
         )
         word_count += piece_words

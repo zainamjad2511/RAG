@@ -154,6 +154,56 @@ def test_footnote_text_survives_resolve_failure():
             
     class ItemBroken:
         footnotes = [BrokenRefItem()]
-        
     from app.providers.documentparser.docling_parser import _footnote_text
     assert _footnote_text(ItemBroken(), doc=object()) is None
+
+
+# --- text block bbox capture ----------------------------------------------
+
+def test_process_text_item_captures_bbox():
+    from app.providers.documentparser.docling_parser import DoclingPdfParser
+    parser = DoclingPdfParser()
+    
+    class Bbox:
+        l, t, r, b = 1.0, 2.0, 3.0, 4.0
+        
+    class Prov:
+        page_no = 32
+        bbox = Bbox()
+
+    class DummyTextItem:
+        text = "Hello world"
+        prov = [Prov()]
+
+    text_blocks = []
+    parser._process_text_item(DummyTextItem(), text_blocks)
+    
+    assert len(text_blocks) == 1
+    assert text_blocks[0].text == "Hello world"
+    assert text_blocks[0].page_no == 32
+    assert text_blocks[0].bbox == (1.0, 2.0, 3.0, 4.0)
+    assert not text_blocks[0].is_heading
+
+def test_process_section_header_item_captures_bbox():
+    from app.providers.documentparser.docling_parser import DoclingPdfParser
+    parser = DoclingPdfParser()
+    
+    class Bbox:
+        l, t, r, b = 10.0, 20.0, 30.0, 40.0
+        
+    class Prov:
+        page_no = 5
+        bbox = Bbox()
+
+    class DummySectionHeaderItem:
+        text = "My Heading"
+        prov = [Prov()]
+
+    text_blocks = []
+    parser._process_section_header_item(DummySectionHeaderItem(), text_blocks)
+    
+    assert len(text_blocks) == 1
+    assert text_blocks[0].text == "My Heading"
+    assert text_blocks[0].page_no == 5
+    assert text_blocks[0].bbox == (10.0, 20.0, 30.0, 40.0)
+    assert text_blocks[0].is_heading

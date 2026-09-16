@@ -39,6 +39,7 @@ class TextBlock:
     text: str
     page_no: int | None = None
     is_heading: bool = False
+    bbox: tuple[float, float, float, float] | None = None
 
 
 @dataclass

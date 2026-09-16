@@ -33,6 +33,7 @@ def _chunk_record(
     figure_ids: list[str],
     parent_section_id: str | None = None,
     page_no: int | None = None,
+    bboxes: list[tuple[float, float, float, float]] | None = None,
 ) -> dict:
     """Build one chunk dict. Every Chunker implementation goes through here so
     the key set is identical across them - callers (scripts/ingest_demo.py)
@@ -48,6 +49,7 @@ def _chunk_record(
         "figure_ids": list(figure_ids),
         "parent_section_id": parent_section_id,
         "page_no": page_no,
+        "bboxes": bboxes,
     }
 
 
@@ -105,7 +107,7 @@ class FallbackChunker(Chunker):
         def flush(carry_overlap: bool) -> None:
             nonlocal current_words, current_table_ids, current_figure_ids
             if current_words:
-                chunks.append(_chunk_record(current_words, current_table_ids, current_figure_ids))
+                chunks.append(_chunk_record(current_words, current_table_ids, current_figure_ids, bboxes=None))
             current_words = current_words[-chunk_overlap:] if carry_overlap else []
             current_table_ids = []
             current_figure_ids = []
@@ -135,7 +137,7 @@ class FallbackChunker(Chunker):
             i += 3
 
         if current_words:
-            chunks.append(_chunk_record(current_words, current_table_ids, current_figure_ids))
+            chunks.append(_chunk_record(current_words, current_table_ids, current_figure_ids, bboxes=None))
 
         return chunks
 
@@ -185,9 +187,10 @@ class HeadingAwareChunker(Chunker):
         current_figure_ids: list[str] = []
         current_section: str | None = None
         current_page: int | None = None
+        current_bboxes: list[tuple[float, float, float, float]] = []
 
         def flush(carry_overlap: bool) -> None:
-            nonlocal current_words, current_table_ids, current_figure_ids, current_page
+            nonlocal current_words, current_table_ids, current_figure_ids, current_page, current_bboxes
             if current_words:
                 chunks.append(
                     _chunk_record(
@@ -196,6 +199,7 @@ class HeadingAwareChunker(Chunker):
                         current_figure_ids,
                         parent_section_id=current_section,
                         page_no=current_page,
+                        bboxes=list(current_bboxes) if current_bboxes else None,
                     )
                 )
             current_words = current_words[-chunk_overlap:] if carry_overlap else []
@@ -205,6 +209,7 @@ class HeadingAwareChunker(Chunker):
             # came from, so its page context is preserved, not reset - only a
             # genuinely fresh start (section/asset boundary) clears it.
             current_page = current_page if carry_overlap else None
+            current_bboxes = current_bboxes if carry_overlap else []
 
         for block in text_blocks:
             if block.is_heading:
@@ -212,6 +217,8 @@ class HeadingAwareChunker(Chunker):
                 current_section = block.text
                 current_words = list(block.text.split())
                 current_page = block.page_no
+                if block.bbox:
+                    current_bboxes.append(block.bbox)
                 continue
 
             asset_match = ASSET_PLACEHOLDER_RE.fullmatch(block.text)
@@ -222,6 +229,8 @@ class HeadingAwareChunker(Chunker):
                     flush(carry_overlap=False)
                 if current_page is None:
                     current_page = block.page_no
+                if block.bbox and block.bbox not in current_bboxes:
+                    current_bboxes.append(block.bbox)
                 if len(current_words) > ASSET_CONTEXT_WORDS:
                     current_words = current_words[-ASSET_CONTEXT_WORDS:]
                 current_words.extend(asset_words)
@@ -230,6 +239,8 @@ class HeadingAwareChunker(Chunker):
 
             if current_page is None:
                 current_page = block.page_no
+            if block.bbox and block.bbox not in current_bboxes:
+                current_bboxes.append(block.bbox)
             for word in block.text.split():
                 if len(current_words) >= chunk_size:
                     # Same asset-metadata reasoning as FallbackChunker above.
@@ -239,6 +250,8 @@ class HeadingAwareChunker(Chunker):
                     # it doesn't accumulate into a chunk with page_no=None.
                     if current_page is None:
                         current_page = block.page_no
+                    if block.bbox and block.bbox not in current_bboxes:
+                        current_bboxes.append(block.bbox)
                 current_words.append(word)
 
         flush(carry_overlap=False)
