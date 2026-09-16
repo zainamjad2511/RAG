@@ -23,7 +23,7 @@ If the question requires calculating or matching values across these tables, ext
 
 Output ONLY the JSON object. No explanation, no markdown formatting.
 Example:
-{"variables": {"pto_limit": 120, "accrued": 45}, "expression": "pto_limit - accrued"}
+{{"variables": {{"pto_limit": 120, "accrued": 45}}, "expression": "pto_limit - accrued"}}
 
 If no math is needed to answer the question, output EXACTLY the word: NONE"""
 

@@ -22,6 +22,17 @@ class JsonLineFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage(),
         }
+        # Real bug found live: every logger.exception(...) call in this
+        # codebase (there are many - ingestion rollback, cleanup, raw
+        # document persistence, ...) was writing only its bare message
+        # here, silently dropping the traceback that would explain why -
+        # confirmed by a real production failure (a document's PDF
+        # failing to persist) that left nothing to diagnose in this file.
+        # The console handler never had this problem (plain
+        # logging.Formatter includes exc_info by default); only this
+        # formatter needed the explicit opt-in.
+        if record.exc_info:
+            payload["exception"] = self.formatException(record.exc_info)
         for key, value in record.__dict__.items():
             if key not in _STANDARD_RECORD_KEYS:
                 payload[key] = value

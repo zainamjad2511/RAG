@@ -6,12 +6,12 @@ import { Composer } from "./Composer";
 import { MessageBubble } from "./MessageBubble";
 import { AssistantMessage } from "./AssistantMessage";
 import { StatusLine } from "./StatusLine";
-import type { MessageOut } from "@/lib/types";
+import type { DisplayMessage } from "@/lib/types";
 import type { StreamMessage } from "@/hooks/useChatStream";
 
 interface ChatViewProps {
   title: string;
-  messages: MessageOut[];
+  messages: DisplayMessage[];
   isLoading: boolean;
   loadError: string | null;
   onUploadClick: () => void;
@@ -50,7 +50,7 @@ export function ChatView({ title, messages, isLoading, loadError, onUploadClick,
               m.role === "user" ? (
                 <MessageBubble key={i} content={m.content} />
               ) : (
-                <AssistantMessage key={i} answer={m.content} />
+                <AssistantMessage key={i} answer={m.content} citations={m.citations} />
               )
             )}
           {streamMessage && (

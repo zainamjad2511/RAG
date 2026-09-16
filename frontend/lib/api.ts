@@ -1,6 +1,6 @@
-import type { DocumentSummary, MessageOut, RequestDetail, RequestSummary, SessionSummary, UploadResponse } from "./types";
+import type { DocumentSummary, DocumentWarning, MessageOut, RequestDetail, RequestSummary, SessionSummary, UploadResponse } from "./types";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, init);
@@ -50,6 +50,10 @@ export function listRequests(limit = 50): Promise<RequestSummary[]> {
 
 export function getRequestDetail(requestId: string): Promise<RequestDetail> {
   return request<RequestDetail>(`/requests/${requestId}`);
+}
+
+export function getDocumentWarnings(docId: string): Promise<{ doc_id: string; warnings: DocumentWarning[] }> {
+  return request<{ doc_id: string; warnings: DocumentWarning[] }>(`/documents/${docId}/warnings`);
 }
 
 export function documentFileUrl(docId: string, page?: number | null): string {

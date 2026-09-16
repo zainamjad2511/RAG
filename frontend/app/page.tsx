@@ -10,14 +10,14 @@ import { useSessions } from "@/hooks/useSessions";
 import { useDocuments } from "@/hooks/useDocuments";
 import { useChatStream } from "@/hooks/useChatStream";
 import { getSessionMessages } from "@/lib/api";
-import type { MessageOut } from "@/lib/types";
+import type { DisplayMessage } from "@/lib/types";
 
 type View = "chat" | "empty" | "docs" | "requests";
 
 export default function Home() {
   const [view, setView] = useState<View>("empty");
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const [activeMessages, setActiveMessages] = useState<MessageOut[]>([]);
+  const [activeMessages, setActiveMessages] = useState<DisplayMessage[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [messagesError, setMessagesError] = useState<string | null>(null);
 
@@ -118,18 +118,26 @@ export default function Home() {
     // Instantly append user's query to active messages so it renders
     setActiveMessages(prev => [...prev, { role: "user", content: query }]);
 
-    ask(query, activeSessionId || undefined, (newSessionId) => {
+    ask(query, activeSessionId || undefined, (newSessionId, citations) => {
       refreshSessions();
       if (!activeSessionId) {
         setActiveSessionId(newSessionId);
       }
-      
+
       // On completely done, we fetch the latest message history to lock it in
       // or we could just append the assistant's message. Fetching is safer
       // for exact parity with the backend representation.
       getSessionMessages(newSessionId)
         .then(msgs => {
-          setActiveMessages(msgs);
+          // GET /sessions/{id} never persists citations (role/content
+          // only) - re-fetching for parity would otherwise silently wipe
+          // out the citations this same turn just streamed in seconds
+          // ago. Re-attach them to the last (just-finished) message here,
+          // since this is the one place that still has them in memory.
+          const withCitations: DisplayMessage[] = msgs.map((m, i) =>
+            i === msgs.length - 1 && m.role === "assistant" ? { ...m, citations } : m
+          );
+          setActiveMessages(withCitations);
           // The just-finished turn is now the persisted copy above - clear
           // the streaming one so it doesn't render a second time underneath it.
           resetStream();

@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import { MainHeader } from "./MainHeader";
-import type { DocumentSummary, DocumentStatus } from "@/lib/types";
+import { getDocumentWarnings } from "@/lib/api";
+import type { DocumentSummary, DocumentStatus, DocumentWarning } from "@/lib/types";
 
 type DocType = "pdf" | "csv";
 
@@ -109,12 +110,6 @@ function StatusChip({ status }: { status: DocumentStatus }) {
   );
 }
 
-interface Warning {
-  warning_type: string;
-  details: string;
-  created_at: string;
-}
-
 interface DocumentsViewProps {
   documents: DocumentSummary[];
   listError: string | null;
@@ -125,7 +120,7 @@ interface DocumentsViewProps {
 
 export function DocumentsView({ documents, listError, uploadError, onUploadClick, onDeleteDocument }: DocumentsViewProps) {
   const [expandedDoc, setExpandedDoc] = useState<string | null>(null);
-  const [warnings, setWarnings] = useState<Warning[] | null>(null);
+  const [warnings, setWarnings] = useState<DocumentWarning[] | null>(null);
   const [warningsLoading, setWarningsLoading] = useState(false);
 
   const toggleDoc = async (doc_id: string) => {
@@ -137,8 +132,7 @@ export function DocumentsView({ documents, listError, uploadError, onUploadClick
     setWarnings(null);
     setWarningsLoading(true);
     try {
-      const res = await fetch(`/api/documents/${doc_id}/warnings`);
-      const data = await res.json();
+      const data = await getDocumentWarnings(doc_id);
       setWarnings(data.warnings);
     } catch (e) {
       console.error(e);

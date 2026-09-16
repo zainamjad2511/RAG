@@ -37,7 +37,11 @@ export function useChatStream() {
     }
   };
 
-  const ask = useCallback(async (query: string, sessionId?: string, onDone?: (newSessionId: string) => void) => {
+  const ask = useCallback(async (
+    query: string,
+    sessionId?: string,
+    onDone?: (newSessionId: string, citations: (Citation & { n: number })[]) => void
+  ) => {
     setIsStreaming(true);
     setStreamError(null);
     setStreamingMessage({ streaming: true, status: PLACEHOLDER_PHRASES[0] });
@@ -110,13 +114,18 @@ export function useChatStream() {
                   doc_id: c.doc_id,
                 }));
 
-                setStreamingMessage(prev => ({ 
-                  ...prev, 
-                  answer: data.answer, 
-                  citations: citationsWithNum, 
-                  streaming: false 
+                setStreamingMessage(prev => ({
+                  ...prev,
+                  answer: data.answer,
+                  citations: citationsWithNum,
+                  streaming: false
                 }));
-                if (onDone) onDone(data.session_id);
+                // Passed alongside session_id rather than read back from
+                // streamingMessage state in the caller - a callback fired
+                // from inside this closure has no fresher view of state
+                // than what setStreamingMessage just computed right above,
+                // so handing it over directly avoids a stale-closure read.
+                if (onDone) onDone(data.session_id, citationsWithNum);
               } else if (eventType === "error") {
                 const data = JSON.parse(eventData);
                 throw new Error(data.message);

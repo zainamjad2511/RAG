@@ -208,6 +208,103 @@ the issue.
       changes to support this — that's the actual test of whether Phase 1's
       abstraction was worth doing
 
+## Phase 10 — Persist citations across reloads (backend + frontend)
+
+Real bug found during Phase 8 verification, not a planned nice-to-have:
+`GET /sessions/{id}` only ever returns `role`/`content` (see `messages`
+schema in `sqlite_store.py`) — citations were never persisted anywhere.
+`app/page.tsx`'s `handleChatSubmit` refetches session history right after
+every completed turn ("lock it in... exact parity with the backend
+representation") and replaces `activeMessages` with it, which was
+silently wiping out every citation within moments of it appearing — live
+turn or not. A frontend-only patch (already shipped, 2026-09-15:
+`onDone` now hands citations back directly and `page.tsx` re-attaches
+them to the just-finished message) fixes this for the current tab only —
+a real page reload, or clicking away to another session and back, still
+loses them, because they were never actually saved. This phase fixes it
+at the root.
+
+### `app/providers/logstore/sqlite_store.py`
+- [ ] `SCHEMA`: add `citations_json TEXT` to the `messages` table (new
+      installs get it from the start)
+- [ ] Guarded migration for existing databases, same pattern as the
+      existing `request_logs.request_id` one:
+      `ALTER TABLE messages ADD COLUMN citations_json TEXT` wrapped in
+      `try/except sqlite3.OperationalError`
+- [ ] `add_message()`: new `citations: list[dict] | None = None` param,
+      `json.dumps(citations) if citations else None` into the new column
+- [ ] `get_history()`: select the new column too, `json.loads(...)` when
+      not null, include as `Message`'s `citations` field. Deliberately
+      not a separate `get_display_history()` method — `Message` is a
+      dict-style `TypedDict` and both existing consumers
+      (`query_rewriter.py`/`generator.py`'s `f"{m['role']}: {m['content']}"`
+      history-text building) only read `role`/`content`, so an unused
+      extra key costs them nothing; not worth a second method + ABC
+      surface for that
+
+### `app/graph/state.py`
+- [ ] `Message` TypedDict: add `citations: list[dict] | None` field
+
+### `app/providers/logstore/base.py`
+- [ ] `LogStore.add_message()` abstract signature: add the same
+      `citations: list[dict] | None = None` param
+
+### `app/api/chat.py`
+- [ ] Move the existing `citations = [...]` list-comprehension (currently
+      built just before `done_payload`) to run *before* the
+      `log_store.add_message(session_id, "assistant", answer)` call, and
+      pass `citations=citations` into that call — reusing the same list
+      for both persistence and the SSE payload rather than building it twice
+
+### `app/api/sessions.py`
+- [ ] `MessageOut` Pydantic model: add `citations: list[dict] | None = None`
+- [ ] `get_session()`: include `"citations": m.get("citations")` in the
+      returned dicts
+
+### Backend tests
+- [ ] `sqlite_store` round-trip: `add_message(..., citations=[...])` then
+      `get_history()` returns them back intact
+- [ ] Migration idempotency: `ALTER TABLE messages ADD COLUMN` doesn't
+      crash against a pre-existing (pre-migration) database on second
+      startup — same shape as the existing `request_logs` migration test.
+- [ ] `GET /sessions/{id}` test asserting a message's `citations` field
+      round-trips through the API
+
+### Frontend
+- [ ] `lib/types.ts`: `MessageOut` gains `citations?: RawCitation[] | null`
+      (the backend's raw shape — `source_filename`/`doc_title`/`page_no`/
+      `doc_id` — distinct from the display shape `{n, doc, page, doc_id}`
+      `DisplayMessage`/`StreamMessage` already use)
+- [ ] Extract the citation-shape mapping already duplicated inline in
+      `useChatStream.ts`'s `done` handler into a shared helper (e.g.
+      `lib/citations.ts`), so both the live SSE path and history loaded
+      from `GET /sessions/{id}` map raw backend citations to display
+      shape the same way instead of drifting
+- [ ] `app/page.tsx`: every `getSessionMessages(...)` call site (mount
+      restore, session switch, post-turn refetch) runs messages through
+      that mapper before `setActiveMessages`
+- [ ] Once this lands, the Phase-8-era "re-attach citations from the live
+      turn after refetch" patch in `handleChatSubmit` becomes redundant —
+      the refetched `msgs` will already carry correct citations straight
+      from the backend. Remove it rather than leave two sources of truth
+      that could silently drift apart (e.g. if the live mapping and the
+      persisted mapping ever diverge)
+
+### Verification
+- [ ] Ask a question that produces a citation, confirm the chip appears
+      (already working post-patch)
+- [ ] Reload the page — chip must still be there (the actual regression
+      this phase fixes)
+- [ ] Switch to a different session in the sidebar, then switch back —
+      chip still there
+- [ ] Restart the backend against the existing `data/agentic_rag.db`
+      (don't delete it) — confirm no crash, the `ALTER TABLE` migration
+      is a no-op on a database that already has the column
+- [ ] A message sent *before* this migration (no `citations_json` row)
+      loads with `citations: null` / no chip — degrades the same way a
+      pre-Phase-1 document already does, not an error
+- [ ] `pytest -q` and `npx tsc --noEmit` both clean
+
 ## Deferred / explicitly out of scope
 - Bbox/line-level highlighting within the page — worth revisiting later
   for table/figure citations specifically, since `docling_parser.py`

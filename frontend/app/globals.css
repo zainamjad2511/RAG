@@ -783,3 +783,16 @@ svg { display: block; flex-shrink: 0; }
   border: none;
   display: block;
 }
+.pdf-unavailable {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 100%;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+  padding: 32px;
+}
+.pdf-unavailable svg { width: 28px; height: 28px; color: var(--warning); }
