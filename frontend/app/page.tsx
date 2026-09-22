@@ -1,17 +1,25 @@
 "use client";
 
 import { useRef, useState, useEffect } from "react";
+import dynamic from "next/dynamic";
 import { Sidebar } from "@/components/Sidebar";
 import { ChatView } from "@/components/ChatView";
 import { EmptyState } from "@/components/EmptyState";
 import { DocumentsView } from "@/components/DocumentsView";
 import { RequestsView } from "@/components/RequestsView";
+import type { Citation } from "@/components/CitationChip";
 import { useSessions } from "@/hooks/useSessions";
 import { useDocuments } from "@/hooks/useDocuments";
 import { useChatStream } from "@/hooks/useChatStream";
 import { getSessionMessages } from "@/lib/api";
 import { mapRawCitations } from "@/lib/citations";
 import type { DisplayMessage } from "@/lib/types";
+
+// react-pdf/pdfjs-dist reference `window`/`document` at module-evaluation
+// time (not just when rendered), which crashes Next's server-side
+// prerender pass if this is a plain import - ssr: false keeps the module
+// out of the server bundle entirely.
+const PdfSidePanel = dynamic(() => import("@/components/PdfSidePanel").then(m => m.PdfSidePanel), { ssr: false });
 
 type View = "chat" | "empty" | "docs" | "requests";
 
@@ -21,6 +29,7 @@ export default function Home() {
   const [activeMessages, setActiveMessages] = useState<DisplayMessage[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [messagesError, setMessagesError] = useState<string | null>(null);
+  const [pdfPanel, setPdfPanel] = useState<Citation | null>(null);
 
   const { sessions, refresh: refreshSessions, remove: removeSession } = useSessions();
   const { documents, listError, uploadError, upload, remove: removeDocument } = useDocuments();
@@ -60,12 +69,14 @@ export default function Home() {
     if (isStreaming) stop();
     resetStream();
     setActiveSessionId(null);
+    setPdfPanel(null);
     setView("empty");
   }
 
   async function handleSelectSession(id: string) {
     if (isStreaming) stop(); // Interrupt any active stream before switching
     resetStream(); // otherwise a just-finished (or aborted) turn from the previous session bleeds into this one
+    setPdfPanel(null); // citation from the previous conversation shouldn't linger in the panel
     setActiveSessionId(id);
     setView("chat");
     setMessagesLoading(true);
@@ -153,33 +164,47 @@ export default function Home() {
         onSelectDocuments={handleSelectDocuments}
         onSelectRequests={handleSelectRequests}
       />
-      <main className="main">
-        {view === "chat" && (
-          <ChatView
-            title={activeSession?.title ?? "Conversation"}
-            messages={activeMessages}
-            isLoading={messagesLoading}
-            loadError={messagesError}
-            onUploadClick={handleSelectDocuments}
-            onSubmit={handleChatSubmit}
-            isStreaming={isStreaming}
-            streamMessage={streamingMessage}
-            streamError={streamError}
-            onStop={stop}
+      <div className="content-row">
+        <main className="main">
+          {view === "chat" && (
+            <ChatView
+              title={activeSession?.title ?? "Conversation"}
+              messages={activeMessages}
+              isLoading={messagesLoading}
+              loadError={messagesError}
+              onUploadClick={handleSelectDocuments}
+              onSubmit={handleChatSubmit}
+              isStreaming={isStreaming}
+              streamMessage={streamingMessage}
+              streamError={streamError}
+              onStop={stop}
+              onOpenCitation={setPdfPanel}
+              activeCitationKey={pdfPanel ? `${pdfPanel.doc}-${pdfPanel.page}` : null}
+            />
+          )}
+          {view === "empty" && <EmptyState onSubmit={handleChatSubmit} />}
+          {view === "docs" && (
+            <DocumentsView
+              documents={documents}
+              listError={listError}
+              uploadError={uploadError}
+              onUploadClick={handleUploadClick}
+              onDeleteDocument={handleDeleteDocument}
+            />
+          )}
+          {view === "requests" && <RequestsView />}
+        </main>
+        {pdfPanel && pdfPanel.doc_id && (
+          <PdfSidePanel
+            key={`${pdfPanel.doc_id}-${pdfPanel.page}`}
+            docId={pdfPanel.doc_id}
+            docTitle={pdfPanel.doc}
+            page={pdfPanel.page}
+            bboxes={pdfPanel.bboxes}
+            onClose={() => setPdfPanel(null)}
           />
         )}
-        {view === "empty" && <EmptyState onSubmit={handleChatSubmit} />}
-        {view === "docs" && (
-          <DocumentsView
-            documents={documents}
-            listError={listError}
-            uploadError={uploadError}
-            onUploadClick={handleUploadClick}
-            onDeleteDocument={handleDeleteDocument}
-          />
-        )}
-        {view === "requests" && <RequestsView />}
-      </main>
+      </div>
       <input
         ref={fileInputRef}
         type="file"

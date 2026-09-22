@@ -1,43 +1,36 @@
-import { useState } from "react";
-import dynamic from "next/dynamic";
 import type { Citation as BaseCitation } from "../lib/types";
-
-// react-pdf/pdfjs-dist reference `window`/`document` at module-evaluation
-// time (not just when rendered), which crashes Next's server-side
-// prerender pass if this is a plain import - ssr: false keeps the module
-// out of the server bundle entirely.
-const PdfViewerModal = dynamic(() => import("./PdfViewerModal").then(m => m.PdfViewerModal), { ssr: false });
 
 export interface Citation extends BaseCitation {
   n: number;
 }
 
-export function CitationChip({ n, doc, page, doc_id, bboxes }: Citation) {
-  const [modalOpen, setModalOpen] = useState(false);
+export interface CitationChipProps extends Citation {
+  onOpen?: (citation: Citation) => void;
+  isActive?: boolean;
+}
 
+export function CitationChip({ n, doc, page, doc_id, bboxes, onOpen, isActive }: CitationChipProps) {
   if (!doc_id) {
     return (
       <span className="citation-chip legacy">
         <span className="num">{n}</span>
-        {doc} · p.{page}
+        <span className="doc-name">{doc} · p.{page}</span>
       </span>
     );
   }
 
   return (
-    <>
-      <button className="citation-chip interactive" onClick={() => setModalOpen(true)}>
-        <span className="num">{n}</span>
-        {doc} · p.{page}
-      </button>
-      {modalOpen && (
-        <PdfViewerModal 
-          docId={doc_id} 
-          page={page} 
-          bboxes={bboxes}
-          onClose={() => setModalOpen(false)} 
-        />
-      )}
-    </>
+    <button
+      className={`citation-chip interactive${isActive ? " active" : ""}`}
+      onClick={() => onOpen?.({ n, doc, page, doc_id, bboxes })}
+      title={`${doc} · p.${page}`}
+    >
+      <span className="num">{n}</span>
+      <svg className="doc-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <path d="M14 2v6h6" />
+      </svg>
+      <span className="doc-name">{doc} · p.{page}</span>
+    </button>
   );
 }

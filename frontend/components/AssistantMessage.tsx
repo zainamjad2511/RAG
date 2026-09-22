@@ -17,13 +17,17 @@ interface AssistantMessageProps {
   citations?: Citation[];
   /** True while more deltas are still expected - shows the blinking cursor. */
   streaming?: boolean;
+  /** Opens a citation's source PDF in the side panel. */
+  onOpenCitation?: (c: Citation) => void;
+  /** `${doc}-${page}` key of the citation currently shown in the side panel, if any. */
+  activeCitationKey?: string | null;
 }
 
 // Citations resolve from the graph's own retrieval, never guessed by the
 // frontend - see _resolve_citations in app/graph/nodes/generator.py. An
 // empty (but known) citations array on a finished answer means the graph
 // declined to answer (the fallback path).
-export function AssistantMessage({ status, answer, citations, streaming }: AssistantMessageProps) {
+export function AssistantMessage({ status, answer, citations, streaming, onOpenCitation, activeCitationKey }: AssistantMessageProps) {
   const isFallback = answer !== undefined && !streaming && citations !== undefined && citations.length === 0;
 
   return (
@@ -50,7 +54,12 @@ export function AssistantMessage({ status, answer, citations, streaming }: Assis
       {citations && citations.length > 0 && (
         <div className="citations">
           {citations.map((c) => (
-            <CitationChip key={`${c.doc}-${c.page}`} {...c} />
+            <CitationChip
+              key={`${c.doc}-${c.page}`}
+              {...c}
+              onOpen={onOpenCitation}
+              isActive={activeCitationKey === `${c.doc}-${c.page}`}
+            />
           ))}
         </div>
       )}

@@ -6,6 +6,7 @@ import { Composer } from "./Composer";
 import { MessageBubble } from "./MessageBubble";
 import { AssistantMessage } from "./AssistantMessage";
 import { StatusLine } from "./StatusLine";
+import type { Citation } from "./CitationChip";
 import type { DisplayMessage } from "@/lib/types";
 import type { StreamMessage } from "@/hooks/useChatStream";
 
@@ -20,9 +21,11 @@ interface ChatViewProps {
   streamMessage?: StreamMessage | null;
   streamError?: string | null;
   onStop?: () => void;
+  onOpenCitation?: (c: Citation) => void;
+  activeCitationKey?: string | null;
 }
 
-export function ChatView({ title, messages, isLoading, loadError, onUploadClick, onSubmit, isStreaming, streamMessage, streamError, onStop }: ChatViewProps) {
+export function ChatView({ title, messages, isLoading, loadError, onUploadClick, onSubmit, isStreaming, streamMessage, streamError, onStop, onOpenCitation, activeCitationKey }: ChatViewProps) {
   const [value, setValue] = useState("");
   const threadRef = useRef<HTMLDivElement>(null);
 
@@ -50,15 +53,23 @@ export function ChatView({ title, messages, isLoading, loadError, onUploadClick,
               m.role === "user" ? (
                 <MessageBubble key={i} content={m.content} />
               ) : (
-                <AssistantMessage key={i} answer={m.content} citations={m.citations} />
+                <AssistantMessage
+                  key={i}
+                  answer={m.content}
+                  citations={m.citations}
+                  onOpenCitation={onOpenCitation}
+                  activeCitationKey={activeCitationKey}
+                />
               )
             )}
           {streamMessage && (
-             <AssistantMessage 
+             <AssistantMessage
                status={streamMessage.status}
                answer={streamMessage.answer}
                citations={streamMessage.citations}
                streaming={streamMessage.streaming}
+               onOpenCitation={onOpenCitation}
+               activeCitationKey={activeCitationKey}
              />
           )}
           {streamError && <div className="banner-error">{streamError}</div>}
