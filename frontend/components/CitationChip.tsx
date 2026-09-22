@@ -1,12 +1,18 @@
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import type { Citation as BaseCitation } from "../lib/types";
-import { PdfViewerModal } from "./PdfViewerModal";
+
+// react-pdf/pdfjs-dist reference `window`/`document` at module-evaluation
+// time (not just when rendered), which crashes Next's server-side
+// prerender pass if this is a plain import - ssr: false keeps the module
+// out of the server bundle entirely.
+const PdfViewerModal = dynamic(() => import("./PdfViewerModal").then(m => m.PdfViewerModal), { ssr: false });
 
 export interface Citation extends BaseCitation {
   n: number;
 }
 
-export function CitationChip({ n, doc, page, doc_id }: Citation) {
+export function CitationChip({ n, doc, page, doc_id, bboxes }: Citation) {
   const [modalOpen, setModalOpen] = useState(false);
 
   if (!doc_id) {
@@ -28,6 +34,7 @@ export function CitationChip({ n, doc, page, doc_id }: Citation) {
         <PdfViewerModal 
           docId={doc_id} 
           page={page} 
+          bboxes={bboxes}
           onClose={() => setModalOpen(false)} 
         />
       )}

@@ -7,5 +7,6 @@ export function mapRawCitations(raw: RawCitation[] | null | undefined): (Citatio
     doc: c.doc_title || c.source_filename || "Unknown document",
     page: c.page_no || 1,
     doc_id: c.doc_id || "",
+    bboxes: c.bboxes || null,
   }));
 }

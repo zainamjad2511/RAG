@@ -13,6 +13,7 @@ export interface RawCitation {
   doc_title?: string;
   page_no?: number;
   doc_id?: string;
+  bboxes?: [number, number, number, number][] | null;
 }
 
 export interface MessageOut {
@@ -88,6 +89,7 @@ export interface Citation {
   doc_id: string;
   doc: string;
   page: number;
+  bboxes?: [number, number, number, number][] | null;
 }
 
 // A chat message as rendered in the thread - MessageOut (the wire format

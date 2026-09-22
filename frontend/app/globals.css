@@ -783,6 +783,29 @@ svg { display: block; flex-shrink: 0; }
   border: none;
   display: block;
 }
+
+.pdf-modal-body {
+  padding: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  overflow: auto;
+  background-color: var(--surface-alt);
+}
+
+.pdf-page-container {
+  position: relative;
+  display: inline-block;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+}
+
+.highlight-overlay {
+  position: absolute;
+  background-color: rgba(255, 255, 0, 0.4);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
 .pdf-unavailable {
   display: flex;
   flex-direction: column;

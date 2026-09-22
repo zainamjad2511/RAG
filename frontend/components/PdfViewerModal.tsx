@@ -1,17 +1,23 @@
-import { useEffect, useRef, useState } from "react";
-import { documentFileUrl, API_BASE } from "../lib/api";
+import { useEffect, useRef, useState, useMemo } from "react";
+import { documentFileUrl } from "../lib/api";
+import { Document, Page, pdfjs } from "react-pdf";
+import "react-pdf/dist/Page/TextLayer.css";
+import "react-pdf/dist/Page/AnnotationLayer.css";
+
+if (typeof window !== "undefined") {
+  pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+}
 
 export interface PdfViewerModalProps {
   docId: string;
   page: number;
+  bboxes?: [number, number, number, number][] | null;
   onClose: () => void;
 }
 
-type LoadState = "checking" | "ready" | "unavailable";
-
-export function PdfViewerModal({ docId, page, onClose }: PdfViewerModalProps) {
+export function PdfViewerModal({ docId, page, bboxes, onClose }: PdfViewerModalProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
-  const [loadState, setLoadState] = useState<LoadState>("checking");
+  const [pageDimensions, setPageDimensions] = useState<{ x0: number; y0: number; width: number; height: number } | null>(null);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -21,35 +27,13 @@ export function PdfViewerModal({ docId, page, onClose }: PdfViewerModalProps) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
-  useEffect(() => {
-    // The chip only knows a citation has a doc_id, not whether that
-    // document's PDF actually got persisted (e.g. it predates the raw
-    // document store, or the save step failed at ingestion time) - an
-    // <iframe> alone can't distinguish a real PDF from the backend's 404
-    // JSON body, it would just render that JSON as text. One real check
-    // up front avoids that.
-    let cancelled = false;
-    // GET, not HEAD - this endpoint 405s on HEAD (no auto-support for it
-    // on a route that dynamically returns a redirect or a stream, unlike
-    // a plain FileResponse). Cancelling the body the instant the status
-    // is known avoids pulling the whole PDF over the wire twice (once
-    // here, once for the iframe's own request) just to check it exists.
-    fetch(`${API_BASE}/documents/${docId}/file`, { method: "GET" })
-      .then(res => {
-        res.body?.cancel();
-        if (!cancelled) setLoadState(res.ok ? "ready" : "unavailable");
-      })
-      .catch(() => {
-        if (!cancelled) setLoadState("unavailable");
-      });
-    return () => { cancelled = true; };
-  }, [docId]);
-
   const handleBackdropClick = (e: React.MouseEvent) => {
     if (e.target === overlayRef.current) {
       onClose();
     }
   };
+
+  const fileUrl = useMemo(() => documentFileUrl(docId), [docId]);
 
   return (
     <div className="modal-overlay" ref={overlayRef} onClick={handleBackdropClick}>
@@ -63,26 +47,61 @@ export function PdfViewerModal({ docId, page, onClose }: PdfViewerModalProps) {
             </svg>
           </button>
         </div>
-        <div className="modal-body">
-          {loadState === "checking" && (
-            <div className="pdf-unavailable">Loading document...</div>
-          )}
-          {loadState === "unavailable" && (
-            <div className="pdf-unavailable">
-              <svg viewBox="0 0 24 24" fill="none">
-                <path d="M12 9v4.5M12 16.5h.01" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.8" />
-              </svg>
-              <span>The source PDF isn&apos;t available for this document.</span>
-            </div>
-          )}
-          {loadState === "ready" && (
-            <iframe
-              src={documentFileUrl(docId, page)}
-              className="pdf-iframe"
-              title="PDF Viewer"
-            />
-          )}
+        <div className="modal-body pdf-modal-body">
+          <Document
+            file={fileUrl}
+            loading={<div className="pdf-unavailable">Loading document...</div>}
+            error={
+              <div className="pdf-unavailable">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path d="M12 9v4.5M12 16.5h.01" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.8" />
+                </svg>
+                <span>The source PDF isn&apos;t available for this document.</span>
+              </div>
+            }
+          >
+            <Page
+              pageNumber={page}
+              renderTextLayer={false}
+              renderAnnotationLayer={false}
+              onLoadSuccess={(pageProxy) => {
+                // pageProxy.view is the raw MediaBox [x0, y0, x1, y1], not
+                // a [0, 0, width, height] tuple - most PDFs have x0=y0=0
+                // but that's not guaranteed, so width/height are derived
+                // rather than read positionally, and x0/y0 are kept to
+                // offset Docling's bboxes (which share this same page
+                // coordinate space) below.
+                const [x0, y0, x1, y1] = pageProxy.view;
+                setPageDimensions({ x0, y0, width: x1 - x0, height: y1 - y0 });
+              }}
+              loading={<div className="pdf-unavailable">Loading page...</div>}
+              className="pdf-page-container"
+            >
+              {pageDimensions && bboxes && bboxes.map((bbox, i) => {
+                const [l, t, r, b] = bbox;
+                const { x0, y0, width: originalWidth, height: originalHeight } = pageDimensions;
+
+                const left = ((l - x0) / originalWidth) * 100;
+                const width = ((r - l) / originalWidth) * 100;
+                const top = ((originalHeight - (t - y0)) / originalHeight) * 100;
+                const height = ((t - b) / originalHeight) * 100;
+
+                return (
+                  <div
+                    key={i}
+                    className="highlight-overlay"
+                    style={{
+                      left: `${left}%`,
+                      top: `${top}%`,
+                      width: `${width}%`,
+                      height: `${height}%`,
+                    }}
+                  />
+                );
+              })}
+            </Page>
+          </Document>
         </div>
       </div>
     </div>
