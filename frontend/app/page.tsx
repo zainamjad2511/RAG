@@ -30,6 +30,10 @@ export default function Home() {
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [messagesError, setMessagesError] = useState<string | null>(null);
   const [pdfPanel, setPdfPanel] = useState<Citation | null>(null);
+  // Kept here, not inside PdfSidePanel, so a manual resize survives the
+  // remount that happens each time a different citation is opened
+  // (PdfSidePanel is keyed by doc_id+page - see below).
+  const [pdfPanelWidth, setPdfPanelWidth] = useState(640);
 
   const { sessions, refresh: refreshSessions, remove: removeSession } = useSessions();
   const { documents, listError, uploadError, upload, remove: removeDocument } = useDocuments();
@@ -201,6 +205,8 @@ export default function Home() {
             docTitle={pdfPanel.doc}
             page={pdfPanel.page}
             bboxes={pdfPanel.bboxes}
+            width={pdfPanelWidth}
+            onWidthChange={setPdfPanelWidth}
             onClose={() => setPdfPanel(null)}
           />
         )}

@@ -33,6 +33,16 @@
   --radius-m: 16px;
   --radius-l: 24px;
 
+  /* Motion - deliberate/slow rather than snappy; --ease-out was already
+     used ad hoc in a few places, formalized here. --dur-fast is for tiny
+     icon-scale controls, --dur-base for buttons/chips/hovers (was
+     150-200ms), --dur-slow for panels/view entrances (was 250-300ms). */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-fast: 180ms;
+  --dur-base: 320ms;
+  --dur-slow: 450ms;
+
   color-scheme: dark;
 }
 
@@ -83,6 +93,13 @@ body {
 button { font-family: inherit; }
 .mono { font-family: var(--font-jbmono), monospace; font-variant-numeric: tabular-nums; }
 .heading { font-family: var(--font-outfit), sans-serif; }
+
+/* thin, theme-matched scrollbars instead of the OS default */
+* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 8px; }
+*::-webkit-scrollbar-thumb:hover { background: var(--border-hover); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
@@ -146,9 +163,10 @@ svg { display: block; flex-shrink: 0; }
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 .icon-btn:hover { background: var(--surface); color: var(--text); border-color: var(--border); }
+.icon-btn:active { transform: scale(0.92); }
 .icon-btn svg { width: 16px; height: 16px; }
 
 .new-chat-btn {
@@ -165,13 +183,15 @@ svg { display: block; flex-shrink: 0; }
   font-weight: 500;
   cursor: pointer;
   margin-bottom: 8px;
-  transition: all 0.15s ease;
+  transition: background var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
   box-shadow: var(--shadow-sm);
 }
-.new-chat-btn:hover { background: var(--surface-hover); border-color: var(--border-hover); }
+.new-chat-btn:hover { background: var(--surface-hover); border-color: var(--border-hover); transform: translateY(-1px); box-shadow: var(--shadow-md); }
+.new-chat-btn:active { transform: translateY(0) scale(0.98); transition-duration: var(--dur-fast); }
 .new-chat-btn svg { width: 14px; height: 14px; }
 
 .nav-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -185,10 +205,21 @@ svg { display: block; flex-shrink: 0; }
   background: transparent;
   width: 100%;
   text-align: left;
-  transition: all 0.15s ease;
+  transition: background var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);
+}
+.nav-row::before {
+  content: "";
+  position: absolute;
+  left: 0; top: 20%;
+  width: 0;
+  height: 60%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width var(--dur-base) var(--ease-out);
 }
 .nav-row:hover { background: var(--surface); color: var(--text); }
 .nav-row.active { background: var(--accent-soft); color: var(--accent); border-color: rgba(234, 88, 12, 0.2); }
+.nav-row.active::before { width: 3px; }
 .nav-row svg { width: 16px; height: 16px; }
 .nav-row .count {
   margin-left: auto;
@@ -224,7 +255,7 @@ svg { display: block; flex-shrink: 0; }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: all 0.15s ease;
+  transition: background var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);
 }
 .conv-item:hover { background: var(--surface); color: var(--text); text-overflow: clip; }
 .conv-item.active { background: var(--surface); color: var(--text); font-weight: 500; border-color: var(--border); }
@@ -290,10 +321,11 @@ svg { display: block; flex-shrink: 0; }
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
   box-shadow: var(--shadow-sm);
 }
-.upload-btn:hover { border-color: var(--border-hover); background: var(--surface-hover); }
+.upload-btn:hover { border-color: var(--border-hover); background: var(--surface-hover); transform: translateY(-1px); box-shadow: var(--shadow-md); }
+.upload-btn:active { transform: translateY(0) scale(0.98); transition-duration: var(--dur-fast); }
 .upload-btn svg { width: 14px; height: 14px; }
 
 /* ---------- chat thread ---------- */
@@ -308,7 +340,7 @@ svg { display: block; flex-shrink: 0; }
 }
 
 @keyframes slideUpFade { 0% { opacity: 0; transform: translateY(12px); } 100% { opacity: 1; transform: translateY(0); } }
-.msg-user { display: flex; justify-content: flex-end; animation: slideUpFade 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.msg-user { display: flex; justify-content: flex-end; animation: slideUpFade 0.6s var(--ease-out) forwards; }
 .msg-user .bubble {
   background: var(--surface);
   border: 1px solid var(--border-strong);
@@ -319,7 +351,7 @@ svg { display: block; flex-shrink: 0; }
   box-shadow: var(--shadow-sm);
 }
 
-.msg-assistant { display: flex; flex-direction: column; gap: 12px; max-width: 100%; animation: slideUpFade 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.msg-assistant { display: flex; flex-direction: column; gap: 12px; max-width: 100%; animation: slideUpFade 0.6s var(--ease-out) forwards; }
 
 .status-line {
   display: flex;
@@ -359,7 +391,7 @@ svg { display: block; flex-shrink: 0; }
   margin-top: 8px;
   opacity: 0;
   transform: translateY(8px);
-  animation: citationsIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: citationsIn 0.5s var(--ease-out) forwards;
 }
 @keyframes citationsIn { to { opacity: 1; transform: translateY(0); } }
 .citation-chip {
@@ -373,9 +405,10 @@ svg { display: block; flex-shrink: 0; }
   font-size: 12px;
   color: var(--text-muted);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out);
 }
-.citation-chip.interactive:hover { border-color: var(--border-strong); color: var(--text); background: var(--surface); }
+.citation-chip.interactive:hover { border-color: var(--border-strong); color: var(--text); background: var(--surface); transform: translateY(-1px); }
+.citation-chip.interactive:active { transform: translateY(0) scale(0.97); transition-duration: var(--dur-fast); }
 .citation-chip.legacy { cursor: default; }
 .citation-chip.active {
   border-color: rgba(234, 88, 12, 0.2);
@@ -433,6 +466,7 @@ svg { display: block; flex-shrink: 0; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  animation: slideUpFade var(--dur-slow) var(--ease-out) forwards;
   gap: 24px;
   padding: 32px;
   text-align: center;
@@ -473,9 +507,9 @@ svg { display: block; flex-shrink: 0; }
   border: 1px solid var(--border-strong);
   background: var(--surface);
   box-shadow: var(--shadow-lg);
-  transition: border-color 0.2s ease;
+  transition: border-color var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
 }
-.composer:focus-within { border-color: var(--accent); }
+.composer:focus-within { border-color: var(--accent); box-shadow: var(--shadow-lg), 0 0 0 4px var(--accent-soft); }
 .composer textarea {
   flex: 1;
   border: none;
@@ -500,7 +534,7 @@ svg { display: block; flex-shrink: 0; }
   place-items: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: all 0.15s ease;
+  transition: background var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring), opacity var(--dur-fast) var(--ease-out);
 }
 .send-btn:hover { background: var(--accent-hover); }
 .send-btn:active { transform: scale(0.96); }
@@ -512,7 +546,7 @@ svg { display: block; flex-shrink: 0; }
 .composer-hint { text-align: center; font-size: 12px; color: var(--text-faint); margin-top: 12px; }
 
 /* ---------- documents view ---------- */
-.docs-view { flex: 1; overflow-y: auto; padding: 32px; background: var(--bg); }
+.docs-view { flex: 1; overflow-y: auto; padding: 32px; background: var(--bg); animation: slideUpFade var(--dur-slow) var(--ease-out) forwards; }
 .docs-wrap { max-width: 960px; margin: 0 auto; }
 
 .dropzone {
@@ -525,13 +559,13 @@ svg { display: block; flex-shrink: 0; }
   border: 1px dashed var(--border-hover);
   background: var(--bg-elevated);
   margin-bottom: 32px;
-  transition: border-color 0.2s ease, background 0.2s ease;
+  transition: border-color var(--dur-base) var(--ease-out), background var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
   cursor: pointer;
   text-align: left;
   font: inherit;
   color: inherit;
 }
-.dropzone:hover { border-color: var(--accent); background: var(--surface); }
+.dropzone:hover { border-color: var(--accent); background: var(--surface); transform: translateY(-1px); box-shadow: var(--shadow-md); }
 .dropzone-icon {
   width: 40px; height: 40px;
   border-radius: var(--radius-s);
@@ -643,8 +677,10 @@ svg { display: block; flex-shrink: 0; }
   font-weight: 500;
   cursor: pointer;
   margin-bottom: 20px;
+  transition: border-color var(--dur-base) var(--ease-out), background var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out);
 }
-.trace-back-btn:hover { border-color: var(--border-hover); background: var(--surface-hover); }
+.trace-back-btn:hover { border-color: var(--border-hover); background: var(--surface-hover); transform: translateY(-1px); }
+.trace-back-btn:active { transform: translateY(0) scale(0.97); transition-duration: var(--dur-fast); }
 .trace-back-btn svg { width: 14px; height: 14px; }
 
 .trace-summary {
@@ -780,7 +816,7 @@ svg { display: block; flex-shrink: 0; }
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: slideUp 0.3s var(--ease-out);
 }
 @keyframes slideUp { from { transform: translateY(16px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 
@@ -820,9 +856,24 @@ svg { display: block; flex-shrink: 0; }
   background-color: var(--surface-alt);
 }
 
+/* react-pdf's <Page> renders its canvas at the PDF's native point size
+   (e.g. ~816px for US Letter) and sets that as an inline style, regardless
+   of the panel's actual width - without a constraint here it just
+   overflows and forces horizontal scroll instead of fitting the panel.
+   width:100% (not inline-block) + the canvas's own max-width:100% below
+   is what makes it responsive: the canvas scales down to fill the
+   container. Real-world page formats (Letter/A4/Legal) are always wider
+   than the panel, so this container is effectively always exactly canvas
+   width after scaling - keeping the highlight-overlay's percentage-based
+   positioning (computed relative to this element) accurate. */
 .pdf-page-container {
   position: relative;
-  display: inline-block;
+  width: 100%;
+}
+.react-pdf__Page__canvas {
+  max-width: 100% !important;
+  height: auto !important;
+  display: block;
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
 }
 
@@ -848,23 +899,54 @@ svg { display: block; flex-shrink: 0; }
 .pdf-unavailable svg { width: 28px; height: 28px; color: var(--warning); }
 
 /* ---------- pdf side panel ---------- */
+/* flex-basis (not just opacity/transform) is what's animated here, so
+   .main visibly shrinks in step with the panel growing instead of
+   snapping to its final width the instant the panel mounts. Starts
+   collapsed (.pdf-side-panel with no .open) and PdfSidePanel.tsx adds
+   .open one frame after mount to trigger the transition - and removes it
+   before actually unmounting, so closing animates symmetrically. */
 .pdf-side-panel {
-  flex: 0 0 480px;
-  max-width: 45vw;
+  --panel-w: 640px;
+  position: relative;
+  flex: 0 0 0px;
+  max-width: min(960px, 70vw);
   height: 100vh;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--bg);
   border-left: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
-  animation: panelSlideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  opacity: 0;
+  transform: translateX(24px);
+  transition: flex-basis var(--dur-slow) var(--ease-out), opacity var(--dur-slow) var(--ease-out), transform var(--dur-slow) var(--ease-out);
 }
-@keyframes panelSlideIn {
-  from { transform: translateX(24px); opacity: 0; }
-  to { transform: translateX(0); opacity: 1; }
+.pdf-side-panel.open {
+  flex-basis: var(--panel-w);
+  opacity: 1;
+  transform: translateX(0);
 }
+/* Dragging needs 1:1 mouse tracking - the entrance/exit transition would
+   otherwise lag every resize frame behind the cursor. */
+.pdf-side-panel.resizing { transition: none; }
 @media (max-width: 1024px) {
-  .pdf-side-panel { flex-basis: 380px; }
+  .pdf-side-panel { --panel-w: 460px; }
+}
+
+.pdf-panel-resize-handle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 10;
+  background: transparent;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.pdf-panel-resize-handle:hover,
+.pdf-panel-resize-handle.active {
+  background: var(--accent);
 }
 
 .pdf-panel-header {
